@@ -5,7 +5,7 @@ import { useApp } from '../contexts/AppContext';
 import { EditCollaboratorModal } from '../components/modals/EditCollaboratorModal';
 
 export const Collaborators = ({ searchTerm, onAdd, refreshTrigger }) => {
-  const { API_BASE, user } = useApp();
+  const { API_BASE, user, t } = useApp();
   const userRole = user?.role;
 
   const [collaborators, setCollaborators] = useState([]);
@@ -32,19 +32,19 @@ export const Collaborators = ({ searchTerm, onAdd, refreshTrigger }) => {
   };
 
   const handleDelete = async (id, name) => {
-    if (!window.confirm(`Tem certeza que deseja excluir o colaborador ${name}?`)) return;
+    if (!window.confirm(t('collab_confirm_delete', { name }))) return;
     
     try {
       const res = await fetch(`${API_BASE}/api/collaborators/${id}`, { method: 'DELETE' });
       const data = await res.json();
       if (res.ok) {
-        alert("Colaborador excluído com sucesso!");
+        alert(t('collab_delete_success'));
         fetchCollaborators();
       } else {
-        alert("Erro ao excluir: " + data.error);
+        alert(t('collab_delete_error', { error: data.error }));
       }
     } catch (err) {
-      alert("Erro de conexão ao excluir");
+      alert(t('collab_delete_conn_error'));
     }
   };
 
@@ -64,10 +64,10 @@ export const Collaborators = ({ searchTerm, onAdd, refreshTrigger }) => {
       className="collaborators-view"
     >
       <div className="action-row">
-        <h2>Gestão de Colaboradores</h2>
+        <h2>{t('collab_title')}</h2>
         {userRole === 'ADMIN' && (
           <button className="primary-btn" onClick={onAdd}>
-            <Plus size={18} /> Novo Colaborador
+            <Plus size={18} /> {t('collab_new_btn')}
           </button>
         )}
       </div>
@@ -86,10 +86,10 @@ export const Collaborators = ({ searchTerm, onAdd, refreshTrigger }) => {
             <table className="queue-table">
               <thead>
                 <tr>
-                  <th>ID</th>
-                  <th>Nome / Razão Social</th>
-                  <th>Situação</th>
-                  <th style={{ textAlign: 'right' }}>Ação</th>
+                  <th>{t('collab_col_id')}</th>
+                  <th>{t('collab_col_name')}</th>
+                  <th>{t('collab_col_situation')}</th>
+                  <th style={{ textAlign: 'right' }}>{t('collab_col_action')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -117,8 +117,8 @@ export const Collaborators = ({ searchTerm, onAdd, refreshTrigger }) => {
                           setSelectedCollab(c);
                           setEditModalOpen(true);
                         }}
-                        title={userRole === 'ADMIN' ? "Editar Colaborador" : "Ver Foto"}
-                        aria-label={userRole === 'ADMIN' ? "Editar Colaborador" : "Ver Foto"}
+                        title={userRole === 'ADMIN' ? t('collab_tooltip_edit') : t('collab_tooltip_view_photo')}
+                        aria-label={userRole === 'ADMIN' ? t('collab_tooltip_edit') : t('collab_tooltip_view_photo')}
                       >
                         <Pencil size={18} color="var(--primary)" />
                       </button>
@@ -126,8 +126,8 @@ export const Collaborators = ({ searchTerm, onAdd, refreshTrigger }) => {
                         <button 
                           className="icon-btn delete-btn" 
                           onClick={() => handleDelete(c.CADASTRO_ID, c.RAZAO_SOCIAL)}
-                          title="Excluir Colaborador"
-                          aria-label="Excluir Colaborador"
+                          title={t('collab_tooltip_delete')}
+                          aria-label={t('collab_tooltip_delete')}
                         >
                           <Trash2 size={18} color="#ff4d4d" />
                         </button>
@@ -158,16 +158,16 @@ export const Collaborators = ({ searchTerm, onAdd, refreshTrigger }) => {
                 body: JSON.stringify({ name: newName })
               });
               if (res.ok) {
-                alert("Colaborador atualizado!");
+                alert(t('collab_update_success'));
                 setEditModalOpen(false);
                 setSelectedCollab(null);
                 fetchCollaborators();
               } else {
                 const err = await res.json();
-                alert("Erro ao atualizar: " + err.error);
+                alert(t('collab_update_error', { error: err.error }));
               }
             } catch (e) {
-              alert("Erro de conexão ao atualizar");
+              alert(t('collab_update_conn_error'));
             }
           }}
         />

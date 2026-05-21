@@ -43,7 +43,7 @@ export const Dashboard = ({
   handlePay,
   setIsAddingCoca
 }) => {
-  const { user } = useApp();
+  const { user, t, language } = useApp();
   const filterMode = activeTab === 'dashboard' ? 'A' : 'B';
 
   return (
@@ -55,8 +55,8 @@ export const Dashboard = ({
       className="dashboard-view"
     >
       <section className="welcome-section">
-        <h1>Olá, {user?.username} 👋</h1>
-        <p>Gerencie a dinâmica de cocas da SIAC conectada ao Oracle.</p>
+        <h1>{t('dashboard_welcome', { user: user?.username })}</h1>
+        <p>{t('dashboard_desc')}</p>
       </section>
 
       {/* Stats Grid */}
@@ -64,32 +64,32 @@ export const Dashboard = ({
         {filterMode === 'A' ? (
           <>
             <StatCard 
-              title="Total Pendente" 
+              title={t('stat_total_pending')} 
               value={cocas.length} 
-              sub="Cocas na fila" 
+              sub={t('stat_cocas_in_queue')} 
               icon={<Coins className="text-primary" />}
-              trend="Base Oracle"
+              trend={t('stat_oracle_base')}
             />
             <StatCard 
-              title="Devedores Únicos" 
+              title={t('stat_unique_debtors')} 
               value={new Set((Array.isArray(cocas) ? cocas : []).map(c => c.CADASTRO_ID || c.RAZAO_SOCIAL)).size} 
-              sub="Colaboradores" 
+              sub={t('stat_collaborators')} 
               icon={<Users className="text-blue" />}
-              trend="Agrupado"
+              trend={t('stat_grouped')}
             />
             <StatCard 
-              title="Valor Total a Pagar" 
-              value={(cocas.length * 13).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} 
-              sub="R$ 13,00 por coca" 
+              title={t('stat_total_value_to_pay')} 
+              value={(cocas.length * 13).toLocaleString(language, { style: 'currency', currency: 'BRL' })} 
+              sub={t('stat_price_per_coca')} 
               icon={<Coins className="text-red" />}
-              trend="Financeiro"
+              trend={t('stat_financial')}
             />
             <StatCard 
-              title="Sorteio do Dia" 
-              value={todayWinner ? todayWinner.split(' ')[0] : (user?.role === 'ADMIN' ? 'Sortear' : 'Aguardando')} 
-              sub={todayWinner ? todayWinner : (user?.role === 'ADMIN' ? 'Clique para sortear' : 'Nenhum sorteio hoje')} 
+              title={t('stat_draw_of_the_day')} 
+              value={todayWinner ? todayWinner.split(' ')[0] : (user?.role === 'ADMIN' ? t('stat_draw_action') : t('stat_waiting'))} 
+              sub={todayWinner ? todayWinner : (user?.role === 'ADMIN' ? t('stat_click_to_draw') : t('stat_no_draw_today'))} 
               icon={<Dices className="text-green" />}
-              trend={todayWinner ? new Date().toLocaleDateString('pt-BR') : 'Aleatório'}
+              trend={todayWinner ? new Date().toLocaleDateString(language) : t('stat_random')}
               onClick={user?.role === 'ADMIN' ? handleDraw : undefined}
               isButton={user?.role === 'ADMIN'}
               winnerImage={winnerImage}
@@ -98,25 +98,25 @@ export const Dashboard = ({
         ) : (
           <>
             <StatCard 
-              title="Total de Cocas Pagas" 
+              title={t('stat_total_cocas_paid')} 
               value={paidCocas.length} 
-              sub="Cocas quitadas" 
+              sub={t('stat_cocas_settled')} 
               icon={<Coins className="text-primary" />}
-              trend="Histórico"
+              trend={t('stat_history')}
             />
             <StatCard 
-              title="Pagadores Únicos" 
+              title={t('stat_unique_payers')} 
               value={new Set((Array.isArray(paidCocas) ? paidCocas : []).map(c => c.CADASTRO_ID || c.RAZAO_SOCIAL)).size} 
-              sub="Colaboradores" 
+              sub={t('stat_collaborators')} 
               icon={<Users className="text-blue" />}
-              trend="Histórico"
+              trend={t('stat_history')}
             />
             <StatCard 
-              title="Valor Total Pago" 
-              value={(paidCocas.length * 13).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} 
-              sub="R$ 13,00 por coca" 
+              title={t('stat_total_value_paid')} 
+              value={(paidCocas.length * 13).toLocaleString(language, { style: 'currency', currency: 'BRL' })} 
+              sub={t('stat_price_per_coca')} 
               icon={<Coins className="text-green" />}
-              trend="Financeiro"
+              trend={t('stat_financial')}
             />
           </>
         )}
@@ -130,9 +130,9 @@ export const Dashboard = ({
           >
             <div className="chart-header">
               <div className="title-with-badge">
-                <h3>Cocas Pendentes</h3>
+                <h3>{t('chart_pending_title')}</h3>
               </div>
-              <p>Top 8 devedores atuais{selectedChartUser ? ` • ${selectedChartUser.split(' ')[0]}` : ''}</p>
+              <p>{t('chart_pending_subtitle')}{selectedChartUser ? ` • ${selectedChartUser.split(' ')[0]}` : ''}</p>
             </div>
             <div className="chart-container">
               <ResponsiveContainer width="100%" height={260}>
@@ -154,7 +154,7 @@ export const Dashboard = ({
                       color: '#fff'
                     }}
                     itemStyle={{ color: '#fff' }}
-                    formatter={(value) => [value, "Cocas Pendentes"]}
+                    formatter={(value) => [value, t('chart_pending_tooltip')]}
                   />
                   <Bar 
                     dataKey="count" 
@@ -184,9 +184,9 @@ export const Dashboard = ({
             >
               <div className="chart-header">
                 <div className="title-with-badge">
-                  <h3>Cocas Pagas</h3>
+                  <h3>{t('chart_paid_title')}</h3>
                 </div>
-                <p>Ranking de colaboradores que já pagaram{selectedChartUser ? ` • ${selectedChartUser.split(' ')[0]}` : ''}</p>
+                <p>{t('chart_paid_subtitle')}{selectedChartUser ? ` • ${selectedChartUser.split(' ')[0]}` : ''}</p>
               </div>
               <div className="chart-container">
                 <ResponsiveContainer width="100%" height={260}>
@@ -230,9 +230,9 @@ export const Dashboard = ({
             <div className="chart-section glass-card clickable-chart active-chart">
               <div className="chart-header">
                 <div className="title-with-badge">
-                  <h3>Motivos</h3>
+                  <h3>{t('chart_reasons_title')}</h3>
                 </div>
-                <p>Distribuição por tipo de ocorrência{selectedChartReason ? ` • ${selectedChartReason}` : ''}</p>
+                <p>{t('chart_reasons_subtitle')}{selectedChartReason ? ` • ${selectedChartReason}` : ''}</p>
               </div>
               <div className="chart-container">
                 <ResponsiveContainer width="100%" height={260}>
@@ -254,7 +254,7 @@ export const Dashboard = ({
                         color: '#fff'
                       }}
                       itemStyle={{ color: '#fff' }}
-                      formatter={(value) => [value, "Quantidade de cocas"]}
+                      formatter={(value) => [value, t('chart_reasons_tooltip')]}
                     />
                     <Bar 
                       dataKey="count" 
@@ -284,7 +284,7 @@ export const Dashboard = ({
       {/* Action Row */}
       <div className="action-row">
         <div className="action-title-group">
-          <h2>{filterMode === 'A' ? 'Fila de Pendências' : 'Histórico de Pagamentos'}</h2>
+          <h2>{filterMode === 'A' ? t('list_title_pending') : t('list_title_history')}</h2>
           {selectedChartUser && (
             <button className="filter-chip" onClick={() => setSelectedChartUser(null)}>
               <span>{selectedChartUser.split(' ')[0]}</span>
@@ -301,12 +301,12 @@ export const Dashboard = ({
         <div className="buttons-group">
           {filterMode === 'A' && (
             <button className="secondary-btn" onClick={handleDraw}>
-              <Dices size={18} /> Sortear Nome
+              <Dices size={18} /> {t('btn_draw_name')}
             </button>
           )}
           {user?.role === 'ADMIN' && filterMode === 'A' && (
             <button className="primary-btn" onClick={() => setIsAddingCoca(true)}>
-              <Plus size={18} /> Novo Registro
+              <Plus size={18} /> {t('btn_new_record')}
             </button>
           )}
         </div>
@@ -327,11 +327,11 @@ export const Dashboard = ({
             <table className="queue-table">
               <thead>
                 <tr>
-                  <th>Colaborador</th>
-                  <th>Motivo ({filterMode === 'A' ? 'Recente' : 'Histórico'})</th>
-                  <th>{filterMode === 'A' ? 'ID Documento' : 'Data Pagamento'}</th>
-                  {user?.role === 'ADMIN' && filterMode === 'A' && <th>Ação</th>}
-                  <th className="actions-header">{filterMode === 'A' ? 'Histórico' : 'Status'}</th>
+                  <th>{t('col_collaborator')}</th>
+                  <th>{filterMode === 'A' ? t('col_reason_pending') : t('col_reason_history')}</th>
+                  <th>{filterMode === 'A' ? t('col_doc_id') : t('col_payment_date')}</th>
+                  {user?.role === 'ADMIN' && filterMode === 'A' && <th>{t('col_action')}</th>}
+                  <th className="actions-header">{filterMode === 'A' ? t('col_history') : t('col_status')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -341,7 +341,7 @@ export const Dashboard = ({
                       <div 
                         className="user-cell clickable-name" 
                         onClick={() => setSelectedPerson(item)}
-                        title="Ver histórico completo"
+                        title={t('tooltip_full_history')}
                       >
                         {item.main.FOTO ? (
                           <img src={item.main.FOTO} alt={item.main.RAZAO_SOCIAL} className="mini-avatar-img" />
@@ -356,7 +356,7 @@ export const Dashboard = ({
                       {filterMode === 'A' ? (
                         `#${item.main.DOCUMENTO_ID}`
                       ) : (
-                        new Date(item.main.DT_RECEBIMENTO || Date.now()).toLocaleDateString('pt-BR')
+                        new Date(item.main.DT_RECEBIMENTO || Date.now()).toLocaleDateString(language)
                       )}
                     </td>
                     {user?.role === 'ADMIN' && filterMode === 'A' && (
@@ -368,7 +368,7 @@ export const Dashboard = ({
                               handlePay(item.main.DOCUMENTO_ID, item.main.RAZAO_SOCIAL);
                             }}
                           >
-                            Baixar Coca
+                            {t('btn_pay_coca')}
                           </button>
                         ) : (
                           <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>-</span>
@@ -381,7 +381,7 @@ export const Dashboard = ({
                           <button 
                             className="plus-count-btn"
                             onClick={() => setSelectedPerson(item)}
-                            title="Ver todas as cocas"
+                            title={t('tooltip_all_cocas')}
                           >
                             <span>+{item.count - 1}</span>
                           </button>
@@ -389,7 +389,7 @@ export const Dashboard = ({
                           filterMode === 'A' ? (
                             <div className="single-badge"><CheckCircle2 size={16} /></div>
                           ) : (
-                            <div className="status-badge paid">Pago</div>
+                            <div className="status-badge paid">{t('badge_paid')}</div>
                           )
                         )}
                       </div>

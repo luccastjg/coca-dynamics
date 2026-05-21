@@ -330,6 +330,63 @@ app.get('/api/daily-winner', (req, res) => {
   res.json(winner || { found: false });
 });
 
+const DRAWS_HISTORY_FILE = path.join(process.cwd(), 'server', 'draws_history.json');
+
+// Endpoint to get draws history
+app.get('/api/draws-history', (req, res) => {
+  try {
+    let history = [];
+    if (fs.existsSync(DRAWS_HISTORY_FILE)) {
+      try {
+        history = JSON.parse(fs.readFileSync(DRAWS_HISTORY_FILE, 'utf8'));
+      } catch (err) {
+        console.error("Erro ao ler draws_history.json:", err);
+      }
+    }
+    
+    // Seed with current daily winner if history is empty and a winner exists
+    if (history.length === 0 && fs.existsSync(WINNER_FILE)) {
+      try {
+        const winner = JSON.parse(fs.readFileSync(WINNER_FILE, 'utf8'));
+        if (winner && winner.found && winner.winnerName) {
+          const seededDraw = {
+            id: Math.random().toString(36).substring(2, 11),
+            date: winner.date,
+            timestamp: new Date().toISOString(),
+            winnerName: winner.winnerName,
+            winnerCadastroId: winner.winnerCadastroId
+          };
+          history.push(seededDraw);
+          fs.writeFileSync(DRAWS_HISTORY_FILE, JSON.stringify(history, null, 2));
+        }
+      } catch (err) {
+        console.error("Erro ao semear historico a partir do ganhador diario:", err);
+      }
+    }
+    
+    res.json(history);
+  } catch (e) {
+    console.error("Erro ao ler draws_history.json:", e);
+    res.status(500).json({ error: "Erro ao carregar histórico" });
+  }
+});
+
+// Endpoint to clear draws history
+app.delete('/api/draws-history', (req, res) => {
+  try {
+    if (fs.existsSync(DRAWS_HISTORY_FILE)) {
+      fs.writeFileSync(DRAWS_HISTORY_FILE, JSON.stringify([], null, 2));
+    }
+    if (fs.existsSync(WINNER_FILE)) {
+      fs.unlinkSync(WINNER_FILE);
+    }
+    res.json({ success: true, message: "Histórico limpo!" });
+  } catch (e) {
+    console.error("Erro ao limpar histórico:", e);
+    res.status(500).json({ error: "Erro ao limpar histórico" });
+  }
+});
+
 // Endpoint to save daily winner
 app.post('/api/daily-winner', (req, res) => {
   const { winnerName, winnerImage, winnerCadastroId } = req.body;
@@ -340,8 +397,30 @@ app.post('/api/daily-winner', (req, res) => {
     const dir = path.dirname(WINNER_FILE);
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(WINNER_FILE, JSON.stringify(data));
+
+    // Save to draws history
+    let history = [];
+    if (fs.existsSync(DRAWS_HISTORY_FILE)) {
+      try {
+        history = JSON.parse(fs.readFileSync(DRAWS_HISTORY_FILE, 'utf8'));
+      } catch (err) {
+        console.error("Erro ao ler draws_history.json:", err);
+      }
+    }
+    const drawTime = new Date().toISOString();
+    const newDraw = {
+      id: Math.random().toString(36).substring(2, 11),
+      date: today,
+      timestamp: drawTime,
+      winnerName,
+      winnerCadastroId
+    };
+    history.unshift(newDraw);
+    fs.writeFileSync(DRAWS_HISTORY_FILE, JSON.stringify(history, null, 2));
+
     res.json({ success: true });
   } catch (e) {
+    console.error("Erro ao salvar ganhador:", e);
     res.status(500).json({ error: "Erro ao salvar ganhador" });
   }
 });

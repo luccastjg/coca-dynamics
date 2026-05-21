@@ -48,18 +48,34 @@ const MainApp = () => {
 
   // Fetch local daily winner on mount
   useEffect(() => {
-    const localSaved = localStorage.getItem(todayKey);
-    if (localSaved) {
-      setTodayWinner(localSaved);
-      // Try to get photo
-      fetch(`${API_BASE}/api/daily-winner`)
-        .then(res => res.json())
-        .then(photoData => {
-          if (photoData.found && photoData.winnerImage) {
-            setWinnerImage(photoData.winnerImage);
+    fetch(`${API_BASE}/api/daily-winner`)
+      .then(res => res.json())
+      .then(data => {
+        if (data.found && data.winnerName) {
+          setTodayWinner(data.winnerName);
+          localStorage.setItem(todayKey, data.winnerName);
+          if (data.winnerCadastroId) {
+            fetch(`${API_BASE}/api/collaborator-photo/${data.winnerCadastroId}`)
+              .then(r => r.json())
+              .then(photoData => {
+                if (photoData.found) setWinnerImage(photoData.photo);
+                else setWinnerImage(null);
+              });
+          } else {
+            setWinnerImage(data.winnerImage);
           }
-        }).catch(() => {});
-    }
+        } else {
+          setTodayWinner(null);
+          setWinnerImage(null);
+          localStorage.removeItem(todayKey);
+        }
+      })
+      .catch(() => {
+        const localSaved = localStorage.getItem(todayKey);
+        if (localSaved) {
+          setTodayWinner(localSaved);
+        }
+      });
   }, [API_BASE, todayKey]);
 
   // Polling for daily winner
@@ -68,24 +84,33 @@ const MainApp = () => {
       fetch(`${API_BASE}/api/daily-winner`)
         .then(res => res.json())
         .then(data => {
-          if (data.found && data.winnerName !== todayWinner) {
-            setTodayWinner(data.winnerName);
-            if (data.winnerCadastroId) {
-              fetch(`${API_BASE}/api/collaborator-photo/${data.winnerCadastroId}`)
-                .then(r => r.json())
-                .then(photoData => {
-                  if (photoData.found) setWinnerImage(photoData.photo);
-                  else setWinnerImage(null);
-                });
-            } else {
-              setWinnerImage(data.winnerImage);
+          if (data.found) {
+            if (data.winnerName !== todayWinner) {
+              setTodayWinner(data.winnerName);
+              localStorage.setItem(todayKey, data.winnerName);
+              if (data.winnerCadastroId) {
+                fetch(`${API_BASE}/api/collaborator-photo/${data.winnerCadastroId}`)
+                  .then(r => r.json())
+                  .then(photoData => {
+                    if (photoData.found) setWinnerImage(photoData.photo);
+                    else setWinnerImage(null);
+                  });
+              } else {
+                setWinnerImage(data.winnerImage);
+              }
+            }
+          } else {
+            if (todayWinner !== null) {
+              setTodayWinner(null);
+              setWinnerImage(null);
+              localStorage.removeItem(todayKey);
             }
           }
         })
         .catch(e => console.error("Erro no polling do ganhador:", e));
     }, 5000);
     return () => clearInterval(interval);
-  }, [API_BASE, todayWinner]);
+  }, [API_BASE, todayWinner, todayKey]);
 
   const fetchCocas = () => {
     setLoading(true);
@@ -108,10 +133,11 @@ const MainApp = () => {
     if (user) fetchCocas();
   }, [user]);
 
-  // Clear chart filters on tab change
+  // Clear chart filters and search term on tab change
   useEffect(() => {
     setSelectedChartUser(null);
     setSelectedChartReason(null);
+    setSearchTerm('');
   }, [activeTab]);
 
   if (!user) {
@@ -371,9 +397,14 @@ const MainApp = () => {
       setActiveTab={setActiveTab}
       onOpenSettings={() => setIsSettingsOpen(true)}
       onOpenLogout={() => setShowLogoutConfirm(true)}
-      showSearch={activeTab !== 'refis'}
+      showSearch={activeTab === 'users'}
       searchTerm={searchTerm}
       setSearchTerm={setSearchTerm}
+      onClearHistory={() => {
+        setTodayWinner(null);
+        setWinnerImage(null);
+        localStorage.removeItem(todayKey);
+      }}
     >
       <Suspense fallback={
         <div className="skeleton-container" style={{ padding: '24px' }}>

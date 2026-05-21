@@ -4,11 +4,11 @@ import { Plus, X } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 
 export const AddCocaModal = ({ onClose, onSave }) => {
-  const [nextId, setNextId] = useState('Carregando...');
+  const { API_BASE, t } = useApp();
+  const [nextId, setNextId] = useState(t('stat_waiting'));
   const [collaborators, setCollaborators] = useState([]);
   const [selectedCollab, setSelectedCollab] = useState('');
   const [reason, setReason] = useState('');
-  const { API_BASE } = useApp();
 
   useEffect(() => {
     fetch(`${API_BASE}/api/next-id`)
@@ -23,7 +23,7 @@ export const AddCocaModal = ({ onClose, onSave }) => {
   const handleSubmit = (e) => {
     e.preventDefault();
     if (!selectedCollab || !reason) {
-      alert("Por favor, preencha todos os campos.");
+      alert(t('add_coca_alert_fields'));
       return;
     }
     onSave({
@@ -39,21 +39,21 @@ export const AddCocaModal = ({ onClose, onSave }) => {
         <div className="modal-header">
           <div className="header-info">
             <Plus size={20} className="text-primary" />
-            <h3 id="add-coca-title">Registrar Nova Coca</h3>
+            <h3 id="add-coca-title">{t('add_coca_title')}</h3>
           </div>
           <button className="close-btn" aria-label="Fechar modal" onClick={onClose}><X size={20} /></button>
         </div>
 
         <form onSubmit={handleSubmit} className="add-form">
           <div className="form-group">
-            <label htmlFor="add-coca-id">COCA_ID (Automático)</label>
+            <label htmlFor="add-coca-id">{t('add_coca_id_label')}</label>
             <input id="add-coca-id" type="text" value={nextId} disabled className="disabled-input" />
           </div>
 
           <div className="form-group">
-            <label htmlFor="add-coca-collab">Colaborador</label>
+            <label htmlFor="add-coca-collab">{t('add_coca_collab_label')}</label>
             <select id="add-coca-collab" value={selectedCollab} onChange={(e) => setSelectedCollab(e.target.value)} className="form-select">
-              <option value="">Selecione um nome...</option>
+              <option value="">{t('add_coca_collab_placeholder')}</option>
               {collaborators.map(c => (
                 <option key={c.CADASTRO_ID} value={c.CADASTRO_ID}>{c.RAZAO_SOCIAL}</option>
               ))}
@@ -61,13 +61,13 @@ export const AddCocaModal = ({ onClose, onSave }) => {
           </div>
 
           <div className="form-group">
-            <label htmlFor="add-coca-reason">Motivo da Coca</label>
-            <textarea id="add-coca-reason" placeholder="Ex: celular tocou no suporte" value={reason} onChange={(e) => setReason(e.target.value)} rows={3} />
+            <label htmlFor="add-coca-reason">{t('add_coca_reason_label')}</label>
+            <textarea id="add-coca-reason" placeholder={t('add_coca_reason_placeholder')} value={reason} onChange={(e) => setReason(e.target.value)} rows={3} />
           </div>
 
           <div className="modal-footer">
-            <button type="button" className="secondary-btn" onClick={onClose}>Cancelar</button>
-            <button type="submit" className="primary-btn">Salvar Registro</button>
+            <button type="button" className="secondary-btn" onClick={onClose}>{t('btn_cancel')}</button>
+            <button type="submit" className="primary-btn">{t('add_coca_btn_save')}</button>
           </div>
         </form>
       </motion.div>

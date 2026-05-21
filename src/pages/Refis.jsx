@@ -4,7 +4,7 @@ import { Dices, CheckCircle2, PlusCircle } from 'lucide-react';
 import { useApp } from '../contexts/AppContext';
 
 export const Refis = ({ cocas, fetchCocas }) => {
-  const { API_BASE } = useApp();
+  const { API_BASE, t } = useApp();
   const [collaborators, setCollaborators] = useState([]);
   const [checkedCollaborators, setCheckedCollaborators] = useState({});
   const [drawCount, setDrawCount] = useState(3);
@@ -76,12 +76,12 @@ export const Refis = ({ cocas, fetchCocas }) => {
     const pool = displayedCollaborators.filter(c => checkedCollaborators[c.CADASTRO_ID]);
     
     if (pool.length === 0) {
-      alert("Por favor, selecione pelo menos um colaborador para o sorteio!");
+      alert(t('refis_alert_select_one'));
       return;
     }
     
     if (drawCount > pool.length) {
-      alert(`Quantidade de sorteios (${drawCount}) é maior que o número de colaboradores disponíveis no pool (${pool.length})!`);
+      alert(t('refis_alert_draw_count_error', { drawCount, poolCount: pool.length }));
       return;
     }
 
@@ -188,7 +188,7 @@ export const Refis = ({ cocas, fetchCocas }) => {
       }, 3000);
     } catch (err) {
       console.error("Erro ao processar ação no Oracle:", err);
-      alert("Houve um erro ao processar a ação no Oracle.");
+      alert(t('refis_save_oracle_error'));
     } finally {
       setSaving(false);
     }
@@ -203,8 +203,8 @@ export const Refis = ({ cocas, fetchCocas }) => {
       className="dashboard-view"
     >
       <section className="welcome-section">
-        <h1>Sorteador Simultâneo Refis 🎲</h1>
-        <p>Gere múltiplos sorteios simultâneos e gerencie as penalidades acumuladas com alta performance.</p>
+        <h1>{t('refis_title')}</h1>
+        <p>{t('refis_subtitle')}</p>
       </section>
 
       {/* Main Grid */}
@@ -216,13 +216,13 @@ export const Refis = ({ cocas, fetchCocas }) => {
           {/* Raffle Controls */}
           <div className="queue-container glass-card" style={{ padding: '24px' }}>
             <h3 style={{ marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <Dices className="text-primary" /> Configurar Sorteios Simultâneos
+              <Dices className="text-primary" /> {t('refis_card_config_title')}
             </h3>
 
             {/* Operation Mode Selector */}
             <div className="form-group" style={{ marginBottom: '20px' }}>
               <label style={{ display: 'block', marginBottom: '8px', fontSize: '0.85rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                Finalidade do Sorteio
+                {t('refis_purpose')}
               </label>
               <div style={{ display: 'flex', gap: '8px', background: 'var(--glass)', padding: '4px', borderRadius: '8px', border: '1px solid var(--border)' }}>
                 <button 
@@ -249,7 +249,7 @@ export const Refis = ({ cocas, fetchCocas }) => {
                   }}
                 >
                   <CheckCircle2 size={16} />
-                  Dar Baixa em Cocas (Refis)
+                  {t('refis_mode_pay')}
                 </button>
                 <button 
                   type="button" 
@@ -275,14 +275,14 @@ export const Refis = ({ cocas, fetchCocas }) => {
                   }}
                 >
                   <PlusCircle size={16} />
-                  Registrar Cocas (Penalidade)
+                  {t('refis_mode_register')}
                 </button>
               </div>
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px' }}>
               <div className="form-group">
-                <label>Quantidade de Sorteios (1 a 10)</label>
+                <label>{t('refis_quantity_label')}</label>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginTop: '6px' }}>
                   <input 
                     type="range" 
@@ -301,21 +301,21 @@ export const Refis = ({ cocas, fetchCocas }) => {
               <div className="form-group">
                 {operationMode === 'register' ? (
                   <>
-                    <label>Motivo da Penalidade</label>
+                    <label>{t('refis_reason_label')}</label>
                     <input 
                       type="text" 
                       value={reason} 
                       onChange={(e) => setReason(e.target.value)} 
-                      placeholder="Ex: Sorteio Múltiplo Refis"
+                      placeholder={t('refis_reason_placeholder')}
                       className="form-select"
                       style={{ width: '100%', marginTop: '6px', height: '40px', padding: '0 12px', background: 'var(--glass)', border: '1px solid var(--border)', borderRadius: '8px', color: 'var(--text-main)' }}
                     />
                   </>
                 ) : (
                   <>
-                    <label>Informação do Refis</label>
+                    <label>{t('refis_info_label')}</label>
                     <div style={{ marginTop: '6px', height: '40px', display: 'flex', alignItems: 'center', padding: '0 12px', background: 'rgba(74, 222, 128, 0.05)', border: '1px dashed #4ade80', borderRadius: '8px', color: '#4ade80', fontSize: '0.8rem', fontWeight: '500' }}>
-                      💡 Quitará a coca pendente mais antiga de cada sorteado.
+                      {t('refis_info_body')}
                     </div>
                   </>
                 )}
@@ -328,7 +328,7 @@ export const Refis = ({ cocas, fetchCocas }) => {
               disabled={isDrawing}
               style={{ width: '100%', marginTop: '20px', display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '10px', height: '44px', fontSize: '1.05rem' }}
             >
-              <Dices size={20} /> {isDrawing ? 'Sorteando nomes...' : 'Iniciar Sorteio Múltiplo'}
+              <Dices size={20} /> {isDrawing ? t('refis_btn_shuffling') : t('refis_btn_start')}
             </button>
           </div>
 
@@ -336,7 +336,7 @@ export const Refis = ({ cocas, fetchCocas }) => {
           {(isDrawing || winners.length > 0) && (
             <div className="queue-container glass-card" style={{ padding: '24px' }}>
               <h3 style={{ marginBottom: '20px', color: 'var(--text-main)' }}>
-                {isDrawing ? '⚡ Embaralhando Colaboradores' : '🏆 Resultados do Sorteio'}
+                {isDrawing ? t('refis_shuffling_header') : t('refis_results_header')}
               </h3>
 
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '16px', justifyContent: 'center' }}>
@@ -362,7 +362,7 @@ export const Refis = ({ cocas, fetchCocas }) => {
                         textAlign: 'center'
                       }}
                     >
-                      <span style={{ fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: '6px' }}>Slot #{idx + 1}</span>
+                      <span style={{ fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: '6px' }}>{t('refis_slot')} #{idx + 1}</span>
                       <span style={{ fontSize: '1rem' }}>{name}</span>
                     </motion.div>
                   ))
@@ -407,7 +407,7 @@ export const Refis = ({ cocas, fetchCocas }) => {
                 <div style={{ marginTop: '24px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px' }}>
                   {saveSuccess ? (
                     <div style={{ color: '#4ade80', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      🎉 {operationMode === 'pay' ? 'Cocas baixadas com sucesso!' : 'Cocas cadastradas com sucesso!'}
+                      🎉 {operationMode === 'pay' ? t('refis_success_pay') : t('refis_success_register')}
                     </div>
                   ) : (
                     <button 
@@ -417,8 +417,8 @@ export const Refis = ({ cocas, fetchCocas }) => {
                       style={{ background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)', padding: '10px 24px', borderRadius: '8px', fontWeight: '600' }}
                     >
                       {saving 
-                        ? (operationMode === 'pay' ? 'Registrando Baixas...' : 'Cadastrando Cocas...') 
-                        : (operationMode === 'pay' ? 'Registrar Baixas' : 'Cadastrar Cocas')}
+                        ? (operationMode === 'pay' ? t('refis_saving_pay') : t('refis_saving_register')) 
+                        : (operationMode === 'pay' ? t('refis_action_pay') : t('refis_action_register'))}
                     </button>
                   )}
                 </div>
@@ -430,8 +430,8 @@ export const Refis = ({ cocas, fetchCocas }) => {
         {/* Sidebar Pool Select */}
         <div className="queue-container glass-card" style={{ padding: '20px', display: 'flex', flexDirection: 'column', height: 'calc(100vh - 200px)' }}>
           <h3 style={{ fontSize: '1.05rem', color: 'var(--text-main)', marginBottom: '12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span>Filtros</span>
-            <small style={{ color: 'var(--text-muted)' }}>{activePoolCount} selecionados</small>
+            <span>{t('refis_filters_title')}</span>
+            <small style={{ color: 'var(--text-muted)' }}>{t('refis_selected_count', { count: activePoolCount })}</small>
           </h3>
 
           {/* Toggle switch for Open Cocas */}
@@ -448,13 +448,13 @@ export const Refis = ({ cocas, fetchCocas }) => {
             <span 
               style={{ color: 'var(--text-main)', fontWeight: '500', cursor: 'pointer', fontSize: '0.85rem', flex: 1, userSelect: 'none' }}
             >
-              Apenas cadastros com cocas em aberto
+              {t('refis_filter_open_cocas')}
             </span>
           </div>
 
           <div style={{ display: 'flex', gap: '8px', marginBottom: '12px' }}>
-            <button className="secondary-btn" style={{ padding: '4px 10px', fontSize: '0.75rem', flex: 1 }} onClick={() => handleSelectAll(true)}>Todos</button>
-            <button className="secondary-btn" style={{ padding: '4px 10px', fontSize: '0.75rem', flex: 1 }} onClick={() => handleSelectAll(false)}>Nenhum</button>
+            <button className="secondary-btn" style={{ padding: '4px 10px', fontSize: '0.75rem', flex: 1 }} onClick={() => handleSelectAll(true)}>{t('refis_filter_all')}</button>
+            <button className="secondary-btn" style={{ padding: '4px 10px', fontSize: '0.75rem', flex: 1 }} onClick={() => handleSelectAll(false)}>{t('refis_filter_none')}</button>
           </div>
 
           <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px', paddingRight: '4px' }}>

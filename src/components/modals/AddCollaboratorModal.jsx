@@ -1,8 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { Users, X } from 'lucide-react';
+import { useApp } from '../../contexts/AppContext';
 
 export const AddCollaboratorModal = ({ onClose, onSave, apiBase }) => {
+  const { t } = useApp();
   const [name, setName] = useState('');
   const [nextId, setNextId] = useState('');
   const [loading, setLoading] = useState(true);
@@ -28,23 +30,23 @@ export const AddCollaboratorModal = ({ onClose, onSave, apiBase }) => {
         <div className="modal-header">
           <div className="header-info">
             <Users size={20} className="text-primary" />
-            <h3 id="add-collab-title">Novo Colaborador</h3>
+            <h3 id="add-collab-title">{t('add_collab_title')}</h3>
           </div>
           <button className="close-btn" aria-label="Fechar modal" onClick={onClose}><X size={20} /></button>
         </div>
 
         <form onSubmit={handleSubmit} className="add-form">
           <div className="form-group">
-            <label htmlFor="add-collab-id">Número de cadastro (Automático)</label>
-            <input id="add-collab-id" type="text" value={loading ? 'Carregando...' : nextId} disabled className="disabled-input" />
+            <label htmlFor="add-collab-id">{t('add_collab_id_label')}</label>
+            <input id="add-collab-id" type="text" value={loading ? t('stat_waiting') : nextId} disabled className="disabled-input" />
           </div>
 
           <div className="form-group">
-            <label htmlFor="add-collab-name">Nome / Razão Social</label>
+            <label htmlFor="add-collab-name">{t('add_collab_name_label')}</label>
             <input 
               id="add-collab-name"
               type="text" 
-              placeholder="Digite o nome completo..." 
+              placeholder={t('add_collab_name_placeholder')} 
               value={name} 
               onChange={(e) => setName(e.target.value)}
               required
@@ -53,8 +55,8 @@ export const AddCollaboratorModal = ({ onClose, onSave, apiBase }) => {
           </div>
 
           <div className="modal-footer">
-            <button type="button" className="secondary-btn" onClick={onClose}>Cancelar</button>
-            <button type="submit" className="primary-btn">Cadastrar</button>
+            <button type="button" className="secondary-btn" onClick={onClose}>{t('btn_cancel')}</button>
+            <button type="submit" className="primary-btn">{t('add_collab_btn_save')}</button>
           </div>
         </form>
       </motion.div>

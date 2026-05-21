@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
 import { 
   ChevronsRight, 
@@ -10,16 +10,116 @@ import {
   Settings, 
   X, 
   Search, 
-  Bell 
+  Bell,
+  Trash2
 } from 'lucide-react';
 import { useApp } from '../contexts/AppContext';
 import { NavItem } from '../components/ui/NavItem';
 import defaultLogo from '../assets/logo.png';
 
-export const MainLayout = ({ children, activeTab, setActiveTab, onOpenSettings, onOpenLogout, showSearch = true, searchTerm, setSearchTerm }) => {
-  const { user, API_BASE } = useApp();
+const NotificationItem = ({ draw, API_BASE, t }) => {
+  const [photo, setPhoto] = useState(null);
+
+  useEffect(() => {
+    if (draw.winnerCadastroId) {
+      fetch(`${API_BASE}/api/collaborator-photo/${draw.winnerCadastroId}`)
+        .then(res => res.json())
+        .then(data => {
+          if (data.found && data.photo) {
+            setPhoto(data.photo);
+          }
+        })
+        .catch(() => {});
+    }
+  }, [draw.winnerCadastroId, API_BASE]);
+
+  const initials = draw.winnerName ? draw.winnerName.charAt(0).toUpperCase() : '?';
+
+  const formatDate = (dateStr) => {
+    if (!dateStr) return '';
+    const parts = dateStr.split('-');
+    if (parts.length === 3) {
+      return `${parts[2]}/${parts[1]}/${parts[0]}`;
+    }
+    return dateStr;
+  };
+
+  return (
+    <div className="notification-item">
+      <div className="notification-avatar-container">
+        <div className="notification-avatar">
+          {photo ? (
+            <img src={photo} alt={draw.winnerName} />
+          ) : (
+            initials
+          )}
+        </div>
+      </div>
+      <div className="notification-details">
+        <div className="notification-winner">{draw.winnerName}</div>
+        <div className="notification-date">
+          {t('notification_draw_on')} {formatDate(draw.date)}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export const MainLayout = ({ children, activeTab, setActiveTab, onOpenSettings, onOpenLogout, showSearch = true, searchTerm, setSearchTerm, onClearHistory }) => {
+  const { user, API_BASE, t } = useApp();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [currentLogo, setCurrentLogo] = useState(defaultLogo);
+  
+  const [notifications, setNotifications] = useState([]);
+  const [isOpen, setIsOpen] = useState(false);
+  const [hasUnread, setHasUnread] = useState(false);
+  const dropdownRef = useRef(null);
+
+  const fetchDraws = () => {
+    fetch(`${API_BASE}/api/draws-history`)
+      .then(res => res.json())
+      .then(data => {
+        if (Array.isArray(data)) {
+          setNotifications(data);
+          if (data.length > 0) {
+            const lastReadId = localStorage.getItem('coca_last_read_draw_id');
+            const isNewDraw = data[0].id !== lastReadId;
+            
+            if (isNewDraw) {
+              if (isOpen) {
+                localStorage.setItem('coca_last_read_draw_id', data[0].id);
+                setHasUnread(false);
+              } else {
+                setHasUnread(true);
+              }
+            } else {
+              setHasUnread(false);
+            }
+          } else {
+            setHasUnread(false);
+          }
+        }
+      })
+      .catch(err => console.error("Error fetching draws history:", err));
+  };
+
+  const handleClearHistory = () => {
+    fetch(`${API_BASE}/api/draws-history`, {
+      method: 'DELETE'
+    })
+      .then(res => res.json())
+      .then(data => {
+        if (data.success) {
+          setNotifications([]);
+          setHasUnread(false);
+          localStorage.removeItem('coca_last_read_draw_id');
+          if (onClearHistory) {
+            onClearHistory();
+          }
+        }
+      })
+      .catch(err => console.error("Error clearing draws history:", err));
+  };
 
   useEffect(() => {
     fetch(`${API_BASE}/api/logo`)
@@ -30,6 +130,48 @@ export const MainLayout = ({ children, activeTab, setActiveTab, onOpenSettings, 
       .catch(() => {});
   }, [API_BASE]);
 
+  useEffect(() => {
+    fetchDraws();
+    const interval = setInterval(fetchDraws, 5000);
+    return () => clearInterval(interval);
+  }, [API_BASE, isOpen]);
+
+  useEffect(() => {
+    const handleClickOutside = (event) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
+        setIsOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const toggleDropdown = () => {
+    setIsOpen(prev => {
+      const nextState = !prev;
+      if (nextState && notifications.length > 0) {
+        localStorage.setItem('coca_last_read_draw_id', notifications[0].id);
+        setHasUnread(false);
+      }
+      return nextState;
+    });
+  };
+
+  const bellVariants = {
+    animate: {
+      rotate: [0, -10, 10, -10, 10, -5, 5, -2, 2, 0],
+      transition: {
+        duration: 0.8,
+        repeat: Infinity,
+        repeatDelay: 1.5,
+      }
+    },
+    idle: {
+      rotate: 0
+    }
+  };
+
+
   return (
     <div className="app-container">
       <aside className={`sidebar ${sidebarCollapsed ? 'collapsed' : ''}`}>
@@ -37,7 +179,7 @@ export const MainLayout = ({ children, activeTab, setActiveTab, onOpenSettings, 
           <button 
             className="sidebar-toggle-btn"
             onClick={() => setSidebarCollapsed(prev => !prev)}
-            title={sidebarCollapsed ? 'Expandir menu' : 'Recolher menu'}
+            title={sidebarCollapsed ? t('expand_menu') : t('collapse_menu')}
           >
             {sidebarCollapsed ? <ChevronsRight size={20} /> : <ChevronsLeft size={20} />}
           </button>
@@ -58,21 +200,21 @@ export const MainLayout = ({ children, activeTab, setActiveTab, onOpenSettings, 
         <nav className="nav-menu">
           <NavItem 
             icon={<Hourglass size={20} />} 
-            label="Cocas a Pagar" 
+            label={t('nav_cocas_to_pay')} 
             active={activeTab === 'dashboard'} 
             onClick={() => setActiveTab('dashboard')}
             collapsed={sidebarCollapsed}
           />
           <NavItem 
             icon={<CheckCircle2 size={20} />} 
-            label="Cocas Pagas" 
+            label={t('nav_cocas_paid')} 
             active={activeTab === 'queue'} 
             onClick={() => setActiveTab('queue')}
             collapsed={sidebarCollapsed}
           />
           <NavItem 
             icon={<Users size={20} />} 
-            label="Colaboradores" 
+            label={t('nav_collaborators')} 
             active={activeTab === 'users'} 
             onClick={() => setActiveTab('users')}
             collapsed={sidebarCollapsed}
@@ -80,7 +222,7 @@ export const MainLayout = ({ children, activeTab, setActiveTab, onOpenSettings, 
           {user?.role === 'ADMIN' && (
             <NavItem 
               icon={<CupSoda size={20} />} 
-              label="Refis" 
+              label={t('nav_refis')} 
               active={activeTab === 'refis'} 
               onClick={() => setActiveTab('refis')}
               collapsed={sidebarCollapsed}
@@ -91,13 +233,13 @@ export const MainLayout = ({ children, activeTab, setActiveTab, onOpenSettings, 
         <div className="sidebar-footer">
           <NavItem 
             icon={<Settings size={20} />} 
-            label="Configurações" 
+            label={t('nav_settings')} 
             onClick={onOpenSettings}
             collapsed={sidebarCollapsed}
           />
           <NavItem 
             icon={<X size={20} />}
-            label="Sair"
+            label={t('nav_logout')}
             onClick={onOpenLogout}
             collapsed={sidebarCollapsed}
             className="logout-btn"
@@ -111,20 +253,69 @@ export const MainLayout = ({ children, activeTab, setActiveTab, onOpenSettings, 
             <Search size={18} className="search-icon" />
             <input 
               type="text" 
-              placeholder="Pesquisar..." 
+              placeholder={t('search_placeholder')} 
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              aria-label="Buscar colaborador"
+              aria-label={t('search_aria')}
             />
           </div>
           
           <div className="header-actions">
-            <button className="icon-btn" aria-label="Notificações"><Bell size={20} /></button>
+            <div className="notification-wrapper" ref={dropdownRef}>
+              <button 
+                className="icon-btn" 
+                aria-label={t('notifications_aria')}
+                onClick={toggleDropdown}
+              >
+                <motion.div
+                  variants={bellVariants}
+                  animate={hasUnread ? "animate" : "idle"}
+                  style={{ display: 'inline-block', position: 'relative' }}
+                >
+                  <Bell size={20} />
+                </motion.div>
+                {hasUnread && <span className="notification-badge" />}
+              </button>
+
+              {isOpen && (
+                <div className="notification-dropdown">
+                  <div className="notification-header">
+                    <h3>{t('notification_title')}</h3>
+                    {user?.role === 'ADMIN' && notifications.length > 0 && (
+                      <button 
+                        onClick={handleClearHistory} 
+                        className="clear-history-btn" 
+                        title={t('notification_clear')}
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    )}
+                  </div>
+                  <div className="notification-list">
+                    {notifications.length > 0 ? (
+                      notifications.map(draw => (
+                        <NotificationItem 
+                          key={draw.id} 
+                          draw={draw} 
+                          API_BASE={API_BASE} 
+                          t={t} 
+                        />
+                      ))
+                    ) : (
+                      <div className="notification-empty">
+                        <CupSoda size={32} style={{ color: 'var(--text-muted)', marginBottom: '8px' }} />
+                        <span>{t('notification_empty')}</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
             <div className="user-profile">
               <div className="avatar">{user?.username.charAt(0).toUpperCase()}</div>
               <div className="user-info">
                 <span className="user-name">{user?.username}</span>
-                <span className="user-role">{user?.role}</span>
               </div>
             </div>
           </div>

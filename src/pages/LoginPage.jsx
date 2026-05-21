@@ -6,7 +6,7 @@ export const LoginPage = () => {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState(false);
-  const { handleLogin } = useApp();
+  const { handleLogin, t } = useApp();
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -35,35 +35,35 @@ export const LoginPage = () => {
       >
         <div className="login-header">
           <img src={loginLogoUrl} alt="Logo" className="login-logo" />
-          <h2>Coca Dynamics</h2>
-          <p>Gestão de Penalidades SIAC</p>
+          <h2>{t('app_title')}</h2>
+          <p>{t('app_subtitle')}</p>
         </div>
 
         <form onSubmit={handleSubmit} className="login-form">
           <div className="form-group">
-            <label htmlFor="login-username">Usuário</label>
+            <label htmlFor="login-username">{t('login_username_label')}</label>
             <input 
               id="login-username"
               type="text" 
-              placeholder="Digite seu usuário..." 
+              placeholder={t('login_username_placeholder')} 
               value={username}
               onChange={(e) => { setUsername(e.target.value); setError(false); }}
               required
             />
           </div>
           <div className="form-group">
-            <label htmlFor="login-password">Senha</label>
+            <label htmlFor="login-password">{t('login_password_label')}</label>
             <input 
               id="login-password"
               type="password" 
-              placeholder="Digite sua senha..." 
+              placeholder={t('login_password_placeholder')} 
               value={password}
               onChange={(e) => { setPassword(e.target.value); setError(false); }}
               required
             />
           </div>
-          {error && <p className="login-error">Usuário ou senha incorretos!</p>}
-          <button type="submit" className="primary-btn login-btn">Entrar no Sistema</button>
+          {error && <p className="login-error">{t('login_error')}</p>}
+          <button type="submit" className="primary-btn login-btn">{t('login_btn')}</button>
         </form>
       </motion.div>
     </div>

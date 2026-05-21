@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
 import { Users, Pencil, Camera, X } from 'lucide-react';
+import { useApp } from '../../contexts/AppContext';
 
 export const EditCollaboratorModal = ({ collaborator, apiBase, onClose, onSave, userRole }) => {
+  const { t } = useApp();
   const [name, setName] = useState(collaborator.RAZAO_SOCIAL);
   const [photoPreview, setPhotoPreview] = useState(null);
   const [selectedPhoto, setSelectedPhoto] = useState(null);
@@ -52,7 +54,7 @@ export const EditCollaboratorModal = ({ collaborator, apiBase, onClose, onSave, 
         <div className="modal-header">
           <div className="header-info">
             <Pencil size={20} className="text-primary" />
-            <h3 id="edit-collab-title">{userRole === 'ADMIN' ? 'Editar Colaborador' : 'Dados do Colaborador'}</h3>
+            <h3 id="edit-collab-title">{userRole === 'ADMIN' ? t('edit_collab_title') : t('edit_collab_title_view')}</h3>
           </div>
           <button className="close-btn" aria-label="Fechar modal" onClick={onClose}><X size={20} /></button>
         </div>
@@ -63,7 +65,7 @@ export const EditCollaboratorModal = ({ collaborator, apiBase, onClose, onSave, 
           ) : (
             <div className="edit-photo-placeholder">
               <Users size={40} />
-              <span>Sem foto cadastrada</span>
+              <span>{t('edit_collab_no_photo')}</span>
             </div>
           )}
           {userRole === 'ADMIN' && (
@@ -82,7 +84,7 @@ export const EditCollaboratorModal = ({ collaborator, apiBase, onClose, onSave, 
                 onClick={() => fileInputRef.current?.click()}
               >
                 <Camera size={16} style={{ marginRight: '6px' }} />
-                {photoPreview ? 'Alterar Foto' : 'Adicionar Foto'}
+                {photoPreview ? t('edit_collab_btn_change_photo') : t('edit_collab_btn_add_photo')}
               </button>
             </>
           )}
@@ -90,12 +92,12 @@ export const EditCollaboratorModal = ({ collaborator, apiBase, onClose, onSave, 
 
         <form onSubmit={handleSubmit} className="add-form">
           <div className="form-group">
-            <label htmlFor="edit-collab-id">Número de cadastro</label>
+            <label htmlFor="edit-collab-id">{t('edit_collab_id_label')}</label>
             <input id="edit-collab-id" type="text" value={collaborator.CADASTRO_ID} disabled className="disabled-input" />
           </div>
 
           <div className="form-group">
-            <label htmlFor="edit-collab-name">Nome / Razão Social</label>
+            <label htmlFor="edit-collab-name">{t('edit_collab_name_label')}</label>
             <input
               id="edit-collab-name"
               type="text"
@@ -110,11 +112,11 @@ export const EditCollaboratorModal = ({ collaborator, apiBase, onClose, onSave, 
 
           <div className="modal-footer">
             <button type="button" className="secondary-btn" onClick={onClose}>
-              {userRole === 'ADMIN' ? 'Cancelar' : 'Fechar'}
+              {userRole === 'ADMIN' ? t('btn_cancel') : t('btn_close')}
             </button>
             {userRole === 'ADMIN' && (
               <button type="submit" className="primary-btn" disabled={uploading}>
-                {uploading ? 'Salvando...' : 'Salvar Alterações'}
+                {uploading ? t('edit_collab_btn_saving') : t('edit_collab_btn_save')}
               </button>
             )}
           </div>

@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { AlertCircle } from 'lucide-react';
+import { useApp } from '../../contexts/AppContext';
 
 export const ConfirmModal = ({ data, onConfirm, onCancel }) => {
+  const { t } = useApp();
   const [paymentDate, setPaymentDate] = useState(() => {
     const today = new Date();
     const year = today.getFullYear();
@@ -24,12 +26,12 @@ export const ConfirmModal = ({ data, onConfirm, onCancel }) => {
         exit={{ scale: 0.9, opacity: 0 }}
       >
         <div className="confirm-icon"><AlertCircle size={40} className="text-primary" /></div>
-        <h3 id="confirm-title">Confirmar Baixa?</h3>
-        <p>Você está prestes a baixar a coca <strong>#{data.docId}</strong> de <strong>{data.name}</strong>.</p>
+        <h3 id="confirm-title">{t('confirm_title')}</h3>
+        <p dangerouslySetInnerHTML={{ __html: t('confirm_body', { docId: `<strong>#${data.docId}</strong>`, name: `<strong>${data.name}</strong>` }) }}></p>
         
         <div className="form-group" style={{ margin: '16px 0', textAlign: 'left', width: '100%' }}>
           <label htmlFor="payment-date" style={{ display: 'block', marginBottom: '8px', fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-            Data do Recebimento (Baixa)
+            {t('confirm_date_label')}
           </label>
           <input 
             id="payment-date"
@@ -50,8 +52,8 @@ export const ConfirmModal = ({ data, onConfirm, onCancel }) => {
         </div>
 
         <div className="confirm-actions">
-          <button className="secondary-btn" onClick={onCancel}>Cancelar</button>
-          <button className="primary-btn" onClick={() => onConfirm(paymentDate)}>Confirmar Baixa</button>
+          <button className="secondary-btn" onClick={onCancel}>{t('btn_cancel')}</button>
+          <button className="primary-btn" onClick={() => onConfirm(paymentDate)}>{t('btn_confirm')}</button>
         </div>
       </motion.div>
     </motion.div>
