@@ -12,6 +12,10 @@
   --shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.8);
   --accent-glow: 0 0 20px rgba(244, 0, 0, 0.15);
   --bg-gradient: radial-gradient(circle at top right, #1a0505 0%, #0a0a0c 50%);
+  --hover: rgba(255, 255, 255, 0.05);
+  --scroll-thumb: rgba(255, 255, 255, 0.16);
+  --focus-ring: 0 0 0 3px rgba(244, 0, 0, 0.35);
+  --radius: 16px;
   
   font-family: 'Outfit', sans-serif;
   line-height: 1.5;
@@ -41,6 +45,8 @@
   --shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
   --accent-glow: 0 0 15px rgba(244, 0, 0, 0.1);
   --bg-gradient: #f8fafc;
+  --hover: rgba(0, 0, 0, 0.05);
+  --scroll-thumb: rgba(0, 0, 0, 0.18);
   color-scheme: light;
 }
 
@@ -67,19 +73,19 @@ button {
   cursor: pointer;
   border: none;
   outline: none;
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease,
+    box-shadow 0.2s ease, transform 0.2s ease, opacity 0.2s ease;
 }
 
 .glass-card {
   background: var(--glass);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
   border: 1px solid var(--glass-border);
-  border-radius: 16px;
+  border-radius: var(--radius);
 }
 
 ::-webkit-scrollbar {
-  width: 6px;
+  width: 8px;
+  height: 8px;
 }
 
 ::-webkit-scrollbar-track {
@@ -87,10 +93,33 @@ button {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--border);
+  background: var(--scroll-thumb);
   border-radius: 10px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
   background: var(--text-muted);
+}
+
+::selection {
+  background: rgba(244, 0, 0, 0.35);
+  color: #fff;
+}
+
+:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

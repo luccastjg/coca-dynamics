@@ -15,14 +15,68 @@ const app = express();
 const port = 3001;
 
 // Serve static images from local and network
-app.use('/imgs', express.static(path.join(__dirname, '../imgs')));
-app.use('/network-imgs', express.static('\\\\svr-suporte\\GrupoSIAC\\Arquivos\\Lucas Araújo\\img'));
+app.use('/imgs', express.static(path.join(__dirname, '../imgs'), { maxAge: '1d' }));
+app.use('/network-imgs', express.static('\\\\svr-suporte\\GrupoSIAC\\Arquivos\\Lucas Araújo\\img', { maxAge: '1d' }));
 
 app.use(cors());
 app.use(express.json({ limit: '10mb' }));
+// Valor de cada coca (R$). Mantenha igual a COCA_PRICE em src/utils/constants.js.
+const COCA_PRICE = 14;
+
+// Não loga as rotas de polling/imagem (disparam a cada poucos segundos e só poluem o console).
+const QUIET_ROUTES = ['/api/daily-winner', '/api/draws-history', '/api/photo/', '/api/logo'];
 app.use((req, res, next) => {
-  console.log(`${new Date().toISOString()} - ${req.method} ${req.url}`);
+  if (!(req.method === 'GET' && QUIET_ROUTES.some(r => req.url.startsWith(r)))) {
+    console.log(`${new Date().toISOString()} - ${req.method} ${req.url}`);
+  }
   next();
+});
+
+// ---------------------------------------------------------------------------
+// Fotos: servidas como imagem (cacheável pelo navegador) em vez de base64 em cada linha
+// ---------------------------------------------------------------------------
+const PHOTO_TTL_MS = 5 * 60 * 1000;
+const photoCache = new Map(); // cadastroId -> { buf, type, ts }
+
+const parsePhoto = (raw) => {
+  if (!raw) return { buf: null, type: null };
+  const m = /^data:([^;,]+)(;base64)?,([\s\S]*)$/.exec(raw);
+  if (m) {
+    return { buf: Buffer.from(decodeURIComponent(m[3]).replace(/\s/g, ''), m[2] ? 'base64' : 'utf8'), type: m[1] };
+  }
+  return { buf: Buffer.from(raw, 'base64'), type: 'image/jpeg' };
+};
+
+app.get('/api/photo/:id', async (req, res) => {
+  const id = String(req.params.id).trim();
+  let entry = photoCache.get(id);
+  if (!entry || Date.now() - entry.ts > PHOTO_TTL_MS) {
+    let connection;
+    try {
+      connection = await getConn();
+      const result = await connection.execute(
+        `SELECT FOTO FROM CADASTROS WHERE CADASTRO_ID = :id AND ROWNUM = 1`,
+        [id]
+      );
+      entry = { ...parsePhoto(result.rows[0]?.[0]), ts: Date.now() };
+      photoCache.set(id, entry);
+    } catch (err) {
+      console.error('ERRO GET /api/photo/:id:', err.message);
+      return res.status(500).end();
+    } finally {
+      if (connection) await connection.close();
+    }
+  }
+  if (!entry.buf || entry.buf.length === 0) return res.status(404).end();
+  // no-cache = o navegador sempre revalida (ETag -> 304 barato) e nunca mostra foto antiga
+  res.set({ 'Content-Type': entry.type, 'Cache-Control': 'no-cache' });
+  res.send(entry.buf);
+});
+
+// Lista de fotos devolve só o caminho; o campo HAS_FOTO é interno
+const withPhotoPath = (rows) => rows.map(r => {
+  const { HAS_FOTO, ...rest } = r;
+  return { ...rest, FOTO: HAS_FOTO ? `/api/photo/${String(r.CADASTRO_ID).trim()}` : null };
 });
 
 // GET foto por CADASTRO_ID (do banco Oracle)
@@ -30,7 +84,7 @@ app.get('/api/collaborator-photo/:id', async (req, res) => {
   const { id } = req.params;
   let connection;
   try {
-    connection = await oracledb.getConnection(dbConfig);
+    connection = await getConn();
     const result = await connection.execute(
       `SELECT FOTO FROM CADASTROS WHERE CADASTRO_ID = :id AND ROWNUM = 1`,
       [id]
@@ -55,12 +109,13 @@ app.post('/api/collaborator-photo/:id', async (req, res) => {
   if (!photo) return res.status(400).json({ error: 'Foto não fornecida.' });
   let connection;
   try {
-    connection = await oracledb.getConnection(dbConfig);
+    connection = await getConn();
     await connection.execute(
       `UPDATE CADASTROS SET FOTO = :foto WHERE CADASTRO_ID = :id`,
       { foto: { val: photo, type: oracledb.CLOB }, id: id },
       { autoCommit: true }
     );
+    photoCache.delete(String(id).trim());
     res.json({ message: 'Foto salva com sucesso!' });
   } catch (err) {
     console.error('ERRO POST /api/collaborator-photo/:id:', err);
@@ -75,7 +130,7 @@ app.get('/api/collaborator-photo-by-name/:name', async (req, res) => {
   const name = decodeURIComponent(req.params.name);
   let connection;
   try {
-    connection = await oracledb.getConnection(dbConfig);
+    connection = await getConn();
     const result = await connection.execute(
       `SELECT FOTO FROM CADASTROS WHERE UPPER(RAZAO_SOCIAL) = UPPER(:name) AND ROWNUM = 1`,
       [name]
@@ -117,6 +172,18 @@ const dbConfig = {
 // Sempre retornar CLOBs como string
 oracledb.fetchAsString = [oracledb.CLOB];
 
+// Pool de conexões: reaproveita conexões abertas em vez de abrir/fechar uma por requisição.
+// Criado sob demanda (na 1ª requisição) para respeitar a ordem de inicialização do driver.
+let poolPromise = null;
+const getConn = () => {
+  if (!poolPromise) {
+    poolPromise = oracledb
+      .createPool({ ...dbConfig, poolMin: 1, poolMax: 8, poolIncrement: 1, poolTimeout: 120 })
+      .catch(err => { poolPromise = null; throw err; });
+  }
+  return poolPromise.then(pool => pool.getConnection());
+};
+
 // Migração automática: adiciona coluna FOTO se não existir
 (async () => {
   let conn;
@@ -142,11 +209,12 @@ oracledb.initOracleClient({ libDir: "" }); // Passing empty or omitting enables 
 app.get('/api/cocas', async (req, res) => {
   let connection;
   try {
-    connection = await oracledb.getConnection(dbConfig);
+    connection = await getConn();
 
     console.log("LOG_DEBUG: Executando query em /api/cocas...");
     const result = await connection.execute(
-      `SELECT VW.RAZAO_SOCIAL, vw.DOCUMENTO_ID, vw.OBSERVACAO_03, VW.CADASTRO_ID, VW.STATUS, VW.DT_CADASTRAMENTO AS DT_EMISSAO, VW.FOTO
+      `SELECT VW.RAZAO_SOCIAL, vw.DOCUMENTO_ID, vw.OBSERVACAO_03, VW.CADASTRO_ID, VW.STATUS, VW.DT_CADASTRAMENTO AS DT_EMISSAO,
+              CASE WHEN VW.FOTO IS NULL THEN 0 ELSE 1 END AS HAS_FOTO
        FROM VW_COCA VW
        WHERE VW.STATUS = 'A'
        ORDER BY vw.DOCUMENTO_ID DESC`,
@@ -154,7 +222,7 @@ app.get('/api/cocas', async (req, res) => {
       { outFormat: oracledb.OUT_FORMAT_OBJECT }
     );
 
-    res.json(result.rows);
+    res.json(withPhotoPath(result.rows));
   } catch (err) {
     console.error("ERRO /api/cocas:", err);
     res.status(500).json({ error: "Erro ao conectar ao Oracle", details: err.message });
@@ -172,16 +240,17 @@ app.get('/api/cocas', async (req, res) => {
 app.get('/api/cocas/paid', async (req, res) => {
   let connection;
   try {
-    connection = await oracledb.getConnection(dbConfig);
+    connection = await getConn();
     const result = await connection.execute(
-      `SELECT VW.RAZAO_SOCIAL, vw.DOCUMENTO_ID, vw.OBSERVACAO_03, VW.DT_RECEBIMENTO, VW.CADASTRO_ID, VW.STATUS, VW.DT_CADASTRAMENTO AS DT_EMISSAO, VW.FOTO
+      `SELECT VW.RAZAO_SOCIAL, vw.DOCUMENTO_ID, vw.OBSERVACAO_03, VW.DT_RECEBIMENTO, VW.CADASTRO_ID, VW.STATUS, VW.DT_CADASTRAMENTO AS DT_EMISSAO,
+              CASE WHEN VW.FOTO IS NULL THEN 0 ELSE 1 END AS HAS_FOTO
        FROM VW_COCA VW
        WHERE VW.STATUS = 'B'
        ORDER BY vw.DOCUMENTO_ID DESC`,
       [],
       { outFormat: oracledb.OUT_FORMAT_OBJECT }
     );
-    res.json(result.rows);
+    res.json(withPhotoPath(result.rows));
   } catch (err) {
     console.error("ERRO /api/cocas/paid:", err);
     res.status(500).json({ error: "Erro ao buscar histórico", details: err.message });
@@ -197,7 +266,7 @@ app.put('/api/cocas/pay/:id', async (req, res) => {
   console.log(`Tentando dar baixa na coca: ${id} com data: ${paymentDate || 'Hoje (SYSDATE)'}`);
   
   try {
-    connection = await oracledb.getConnection(dbConfig);
+    connection = await getConn();
     
     // Update the record in FINANCEIRO table
     let sql;
@@ -251,7 +320,7 @@ app.put('/api/cocas/unpay/:id', async (req, res) => {
   console.log(`Tentando cancelar baixa da coca: ${id}`);
   
   try {
-    connection = await oracledb.getConnection(dbConfig);
+    connection = await getConn();
     
     // Update the record in FINANCEIRO table: status back to 'A' and clearing DT_RECEBIMENTO
     const result = await connection.execute(
@@ -290,7 +359,7 @@ app.put('/api/cocas/unpay/:id', async (req, res) => {
 app.get('/api/next-id', async (req, res) => {
   let connection;
   try {
-    connection = await oracledb.getConnection(dbConfig);
+    connection = await getConn();
     const result = await connection.execute(
       `SELECT DOCUMENTO_ID FROM VW_COCA WHERE DOCUMENTO_ID LIKE 'COCA%'`
     );
@@ -311,59 +380,74 @@ app.get('/api/next-id', async (req, res) => {
 });
 
 const WINNER_FILE = path.join(process.cwd(), 'server', 'daily_winner.json');
+const DRAWS_HISTORY_FILE = path.join(process.cwd(), 'server', 'draws_history.json');
 
-// Helper to get winner from file
-const getSavedWinner = () => {
+// Os dois arquivos JSON ficam em memória (lidos 1x); as rotas de polling não tocam mais o disco.
+let winnerCache; // undefined = ainda não carregado | null = sem ganhador
+let historyCache; // undefined = ainda não carregado
+
+const readJson = (file, fallback) => {
   try {
-    if (fs.existsSync(WINNER_FILE)) {
-      const data = JSON.parse(fs.readFileSync(WINNER_FILE, 'utf8'));
-      const today = new Date().toISOString().slice(0, 10);
-      if (data.date === today) return data;
-    }
-  } catch (e) { console.error("Erro ao ler arquivo de ganhador:", e); }
-  return null;
+    if (fs.existsSync(file)) return JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (e) { console.error(`Erro ao ler ${path.basename(file)}:`, e); }
+  return fallback;
+};
+
+const writeJson = (file, data, pretty = false) =>
+  fs.promises
+    .writeFile(file, pretty ? JSON.stringify(data, null, 2) : JSON.stringify(data))
+    .catch(e => console.error(`Erro ao gravar ${path.basename(file)}:`, e));
+
+const getWinnerData = () => {
+  if (winnerCache === undefined) winnerCache = readJson(WINNER_FILE, null);
+  return winnerCache;
+};
+const getHistory = () => {
+  if (historyCache === undefined) {
+    const h = readJson(DRAWS_HISTORY_FILE, []);
+    historyCache = Array.isArray(h) ? h : [];
+  }
+  return historyCache;
+};
+
+const getSavedWinner = () => {
+  const data = getWinnerData();
+  const today = new Date().toISOString().slice(0, 10);
+  return data && data.date === today ? data : null;
 };
 
 // Endpoint to get daily winner
 app.get('/api/daily-winner', (req, res) => {
   const winner = getSavedWinner();
-  res.json(winner || { found: false });
+  if (!winner) return res.json({ found: false });
+  // A foto é buscada pelo id (/api/photo/:id); só envia base64 legado se não houver id.
+  if (winner.winnerCadastroId) {
+    const { winnerImage, ...light } = winner;
+    return res.json(light);
+  }
+  res.json(winner);
 });
-
-const DRAWS_HISTORY_FILE = path.join(process.cwd(), 'server', 'draws_history.json');
 
 // Endpoint to get draws history
 app.get('/api/draws-history', (req, res) => {
   try {
-    let history = [];
-    if (fs.existsSync(DRAWS_HISTORY_FILE)) {
-      try {
-        history = JSON.parse(fs.readFileSync(DRAWS_HISTORY_FILE, 'utf8'));
-      } catch (err) {
-        console.error("Erro ao ler draws_history.json:", err);
-      }
-    }
-    
+    const history = getHistory();
+
     // Seed with current daily winner if history is empty and a winner exists
-    if (history.length === 0 && fs.existsSync(WINNER_FILE)) {
-      try {
-        const winner = JSON.parse(fs.readFileSync(WINNER_FILE, 'utf8'));
-        if (winner && winner.found && winner.winnerName) {
-          const seededDraw = {
-            id: Math.random().toString(36).substring(2, 11),
-            date: winner.date,
-            timestamp: new Date().toISOString(),
-            winnerName: winner.winnerName,
-            winnerCadastroId: winner.winnerCadastroId
-          };
-          history.push(seededDraw);
-          fs.writeFileSync(DRAWS_HISTORY_FILE, JSON.stringify(history, null, 2));
-        }
-      } catch (err) {
-        console.error("Erro ao semear historico a partir do ganhador diario:", err);
+    if (history.length === 0) {
+      const winner = getWinnerData();
+      if (winner && winner.found && winner.winnerName) {
+        history.push({
+          id: Math.random().toString(36).substring(2, 11),
+          date: winner.date,
+          timestamp: new Date().toISOString(),
+          winnerName: winner.winnerName,
+          winnerCadastroId: winner.winnerCadastroId
+        });
+        writeJson(DRAWS_HISTORY_FILE, history, true);
       }
     }
-    
+
     res.json(history);
   } catch (e) {
     console.error("Erro ao ler draws_history.json:", e);
@@ -374,12 +458,10 @@ app.get('/api/draws-history', (req, res) => {
 // Endpoint to clear draws history
 app.delete('/api/draws-history', (req, res) => {
   try {
-    if (fs.existsSync(DRAWS_HISTORY_FILE)) {
-      fs.writeFileSync(DRAWS_HISTORY_FILE, JSON.stringify([], null, 2));
-    }
-    if (fs.existsSync(WINNER_FILE)) {
-      fs.unlinkSync(WINNER_FILE);
-    }
+    historyCache = [];
+    winnerCache = null;
+    if (fs.existsSync(DRAWS_HISTORY_FILE)) writeJson(DRAWS_HISTORY_FILE, [], true);
+    if (fs.existsSync(WINNER_FILE)) fs.unlinkSync(WINNER_FILE);
     res.json({ success: true, message: "Histórico limpo!" });
   } catch (e) {
     console.error("Erro ao limpar histórico:", e);
@@ -391,32 +473,26 @@ app.delete('/api/draws-history', (req, res) => {
 app.post('/api/daily-winner', (req, res) => {
   const { winnerName, winnerImage, winnerCadastroId } = req.body;
   const today = new Date().toISOString().slice(0, 10);
-  const data = { date: today, winnerName, winnerImage, winnerCadastroId, found: true };
-  
+  // Com id do colaborador não é preciso guardar a foto (ela é servida por /api/photo/:id)
+  const data = { date: today, winnerName, winnerCadastroId, found: true };
+  if (!winnerCadastroId && winnerImage) data.winnerImage = winnerImage;
+
   try {
     const dir = path.dirname(WINNER_FILE);
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(WINNER_FILE, JSON.stringify(data));
+    winnerCache = data;
+    writeJson(WINNER_FILE, data);
 
     // Save to draws history
-    let history = [];
-    if (fs.existsSync(DRAWS_HISTORY_FILE)) {
-      try {
-        history = JSON.parse(fs.readFileSync(DRAWS_HISTORY_FILE, 'utf8'));
-      } catch (err) {
-        console.error("Erro ao ler draws_history.json:", err);
-      }
-    }
-    const drawTime = new Date().toISOString();
-    const newDraw = {
+    const history = getHistory();
+    history.unshift({
       id: Math.random().toString(36).substring(2, 11),
       date: today,
-      timestamp: drawTime,
+      timestamp: new Date().toISOString(),
       winnerName,
       winnerCadastroId
-    };
-    history.unshift(newDraw);
-    fs.writeFileSync(DRAWS_HISTORY_FILE, JSON.stringify(history, null, 2));
+    });
+    writeJson(DRAWS_HISTORY_FILE, history, true);
 
     res.json({ success: true });
   } catch (e) {
@@ -429,7 +505,7 @@ app.post('/api/daily-winner', (req, res) => {
 app.get('/api/collaborators', async (req, res) => {
   let connection;
   try {
-    connection = await oracledb.getConnection(dbConfig);
+    connection = await getConn();
     const result = await connection.execute(
       `SELECT DISTINCT VW.CADASTRO_ID, VW.RAZAO_SOCIAL 
        FROM VW_COCA VW, CADASTROS C 
@@ -452,7 +528,7 @@ app.post('/api/cocas', async (req, res) => {
   const { docId, cadastroId, reason } = req.body;
   let connection;
   try {
-    connection = await oracledb.getConnection(dbConfig);
+    connection = await getConn();
     
     // Using current date for emission and cadastramento as per example logic
     const today = new Date();
@@ -470,7 +546,7 @@ app.post('/api/cocas', async (req, res) => {
        SACADOR_AVALISTA_ID, VLR_COMISSAO_EXTERNO, VLR_ACRESCIMO_FINANCEIRO, 
        CODIGO_PLANO, CODIGO_CENTRO, VLR_COMISSAO_SUPERVISOR, lancamento_manual, competencia)
       Values 
-      ('10.654.550/0001-88', 'CR', 'DP', :docId, '', 12.0, 0.0, 
+      ('10.654.550/0001-88', 'CR', 'DP', :docId, '', :price, 0.0, 
        SYSDATE, SYSDATE, '', SYSDATE, '', :cadastroId, 
        '1', '17', '12', 0.0, 
        '', '', 0, '', '', 'N', 'A', SYSDATE, 
@@ -482,7 +558,8 @@ app.post('/api/cocas', async (req, res) => {
       docId: docId,
       cadastroId: cadastroId,
       reason: reason,
-      competencia: competencia
+      competencia: competencia,
+      price: COCA_PRICE
     }, { autoCommit: true });
 
     res.json({ message: "Coca registrada com sucesso!" });
@@ -499,9 +576,10 @@ app.get('/api/collaborators-full', async (req, res) => {
   let connection;
   try {
     console.log("Buscando lista completa de colaboradores...");
-    connection = await oracledb.getConnection(dbConfig);
+    connection = await getConn();
     const result = await connection.execute(
-      `SELECT C.CADASTRO_ID, C.RAZAO_SOCIAL, C.SITUACAO, C.FOTO 
+      `SELECT C.CADASTRO_ID, C.RAZAO_SOCIAL, C.SITUACAO,
+              CASE WHEN C.FOTO IS NULL THEN 0 ELSE 1 END AS HAS_FOTO
        FROM CADASTROS C 
        WHERE C.SITUACAO = 'Normal' 
          AND C.CADASTRO_ID IN (SELECT DISTINCT VW.CADASTRO_ID FROM VW_COCA VW) 
@@ -509,7 +587,7 @@ app.get('/api/collaborators-full', async (req, res) => {
       [],
       { outFormat: oracledb.OUT_FORMAT_OBJECT }
     );
-    res.json(result.rows);
+    res.json(withPhotoPath(result.rows));
   } catch (err) {
     console.error("ERRO /api/collaborators-full:", err);
     res.status(500).json({ error: "Erro ao buscar colaboradores", details: err.message });
@@ -523,7 +601,7 @@ app.get('/api/next-cadastro-id', async (req, res) => {
   let connection;
   try {
     console.log("Gerando próximo CADASTRO_ID...");
-    connection = await oracledb.getConnection(dbConfig);
+    connection = await getConn();
     console.log("Conectado ao Oracle para buscar próximo ID.");
     const result = await connection.execute(
       `SELECT MAX(TO_NUMBER(VW.CADASTRO_ID)) FROM VW_COCA VW WHERE REGEXP_LIKE(VW.CADASTRO_ID, '^[0-9]+$')`
@@ -582,7 +660,7 @@ app.post('/api/collaborators', async (req, res) => {
   const { cadastroId, name } = req.body;
   let connection;
   try {
-    connection = await oracledb.getConnection(dbConfig);
+    connection = await getConn();
     
     // Check if the collaborator already exists
     const checkResult = await connection.execute(
@@ -626,7 +704,7 @@ app.put('/api/collaborators/:id', async (req, res) => {
   const { name } = req.body;
   let connection;
   try {
-    connection = await oracledb.getConnection(dbConfig);
+    connection = await getConn();
     
     // 1. Update name in CADASTROS
     await connection.execute(
@@ -653,7 +731,7 @@ app.delete('/api/collaborators/:id', async (req, res) => {
   const { id } = req.params;
   let connection;
   try {
-    connection = await oracledb.getConnection(dbConfig);
+    connection = await getConn();
     
     // 1. Update SITUACAO to 'Inativo' (instead of deleting record to preserve integrity)
     await connection.execute(

@@ -1,7 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { motion } from 'framer-motion';
 import { Plus, Pencil, Trash2 } from 'lucide-react';
 import { useApp } from '../contexts/AppContext';
+import { Avatar } from '../components/ui/Avatar';
+import { resolvePhoto } from '../utils/helpers';
 import { EditCollaboratorModal } from '../components/modals/EditCollaboratorModal';
 
 export const Collaborators = ({ searchTerm, onAdd, refreshTrigger }) => {
@@ -52,9 +54,10 @@ export const Collaborators = ({ searchTerm, onAdd, refreshTrigger }) => {
     fetchCollaborators();
   }, [refreshTrigger]);
 
-  const filtered = collaborators.filter(c => 
-    c.RAZAO_SOCIAL.toLowerCase().includes(searchTerm.toLowerCase())
-  );
+  const filtered = useMemo(() => {
+    const term = searchTerm.toLowerCase();
+    return collaborators.filter(c => c.RAZAO_SOCIAL.toLowerCase().includes(term));
+  }, [collaborators, searchTerm]);
 
   return (
     <motion.div 
@@ -98,11 +101,7 @@ export const Collaborators = ({ searchTerm, onAdd, refreshTrigger }) => {
                     <td>#{c.CADASTRO_ID}</td>
                     <td>
                       <div className="user-cell">
-                        {c.FOTO ? (
-                          <img src={c.FOTO} alt={c.RAZAO_SOCIAL} className="mini-avatar-img" />
-                        ) : (
-                          <div className="mini-avatar">{c.RAZAO_SOCIAL.charAt(0)}</div>
-                        )}
+                        <Avatar name={c.RAZAO_SOCIAL} src={resolvePhoto(API_BASE, c.FOTO)} />
                         {c.RAZAO_SOCIAL}
                       </div>
                     </td>

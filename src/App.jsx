@@ -1,4 +1,4 @@
-import React, { useState, useEffect, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback, Suspense, lazy } from 'react';
 import { AnimatePresence } from 'framer-motion';
 import { useApp, AppProvider } from './contexts/AppContext';
 import { MainLayout } from './layouts/MainLayout';
@@ -17,8 +17,22 @@ import { AddCollaboratorModal } from './components/modals/AddCollaboratorModal';
 import { SettingsModal } from './components/modals/SettingsModal';
 import { LogoutConfirmModal } from './components/modals/LogoutConfirmModal';
 
-import { getNumericId } from './utils/helpers';
+import { getNumericId, photoUrl } from './utils/helpers';
 import './App.css';
+
+// Conta ocorrências por chave e devolve o top N ordenado (usado pelos gráficos).
+const topCounts = (list, keyFn, limit, withNames) => {
+  const counts = new Map();
+  for (const item of list) {
+    const key = keyFn(item);
+    counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  return Array.from(counts, ([key, count]) =>
+    withNames ? { name: key.split(' ')[0], fullName: key, count } : { name: key, count }
+  )
+    .sort((a, b) => b.count - a.count)
+    .slice(0, limit);
+};
 
 const MainApp = () => {
   const { user, API_BASE, handleLogout } = useApp();
@@ -43,77 +57,70 @@ const MainApp = () => {
   const [selectedChartReason, setSelectedChartReason] = useState(null);
 
   const [todayWinner, setTodayWinner] = useState(null);
+  const winnerKeyRef = useRef(null);
+  const hasLoadedRef = useRef(false);
 
   const todayKey = `coca_winner_${new Date().toISOString().split('T')[0]}`;
 
-  // Fetch local daily winner on mount
-  useEffect(() => {
-    fetch(`${API_BASE}/api/daily-winner`)
-      .then(res => res.json())
-      .then(data => {
-        if (data.found && data.winnerName) {
-          setTodayWinner(data.winnerName);
-          localStorage.setItem(todayKey, data.winnerName);
-          if (data.winnerCadastroId) {
-            fetch(`${API_BASE}/api/collaborator-photo/${data.winnerCadastroId}`)
-              .then(r => r.json())
-              .then(photoData => {
-                if (photoData.found) setWinnerImage(photoData.photo);
-                else setWinnerImage(null);
-              });
-          } else {
-            setWinnerImage(data.winnerImage);
-          }
-        } else {
-          setTodayWinner(null);
-          setWinnerImage(null);
-          localStorage.removeItem(todayKey);
-        }
-      })
-      .catch(() => {
-        const localSaved = localStorage.getItem(todayKey);
-        if (localSaved) {
-          setTodayWinner(localSaved);
-        }
-      });
-  }, [API_BASE, todayKey]);
+  // Pré-carrega a foto do ganhador (o navegador faz cache) e só a exibe se existir.
+  const resolveWinnerImage = useCallback((cadastroId, fallback) => {
+    if (!cadastroId) {
+      setWinnerImage(fallback || null);
+      return Promise.resolve();
+    }
+    const url = photoUrl(API_BASE, cadastroId);
+    return new Promise(resolve => {
+      const img = new Image();
+      img.onload = () => { setWinnerImage(url); resolve(); };
+      img.onerror = () => { setWinnerImage(null); resolve(); };
+      img.src = url;
+    });
+  }, [API_BASE]);
 
-  // Polling for daily winner
+  // Consulta o ganhador do dia na montagem e a cada 5s (pausa com a aba oculta).
   useEffect(() => {
-    const interval = setInterval(() => {
+    let cancelled = false;
+
+    const poll = () => {
+      if (document.hidden) return;
       fetch(`${API_BASE}/api/daily-winner`)
         .then(res => res.json())
         .then(data => {
-          if (data.found) {
-            if (data.winnerName !== todayWinner) {
-              setTodayWinner(data.winnerName);
-              localStorage.setItem(todayKey, data.winnerName);
-              if (data.winnerCadastroId) {
-                fetch(`${API_BASE}/api/collaborator-photo/${data.winnerCadastroId}`)
-                  .then(r => r.json())
-                  .then(photoData => {
-                    if (photoData.found) setWinnerImage(photoData.photo);
-                    else setWinnerImage(null);
-                  });
-              } else {
-                setWinnerImage(data.winnerImage);
-              }
+          if (cancelled) return;
+          if (data.found && data.winnerName) {
+            const key = `${data.winnerName}|${data.winnerCadastroId || ''}`;
+            setTodayWinner(data.winnerName);
+            localStorage.setItem(todayKey, data.winnerName);
+            if (winnerKeyRef.current !== key) {
+              winnerKeyRef.current = key;
+              resolveWinnerImage(data.winnerCadastroId, data.winnerImage);
             }
-          } else {
-            if (todayWinner !== null) {
-              setTodayWinner(null);
-              setWinnerImage(null);
-              localStorage.removeItem(todayKey);
-            }
+          } else if (winnerKeyRef.current !== null) {
+            winnerKeyRef.current = null;
+            setTodayWinner(null);
+            setWinnerImage(null);
+            localStorage.removeItem(todayKey);
           }
         })
-        .catch(e => console.error("Erro no polling do ganhador:", e));
-    }, 5000);
-    return () => clearInterval(interval);
-  }, [API_BASE, todayWinner, todayKey]);
+        .catch(() => {
+          const localSaved = localStorage.getItem(todayKey);
+          if (!cancelled && localSaved) setTodayWinner(localSaved);
+        });
+    };
 
-  const fetchCocas = () => {
-    setLoading(true);
+    poll();
+    const interval = setInterval(poll, 5000);
+    document.addEventListener('visibilitychange', poll);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', poll);
+    };
+  }, [API_BASE, todayKey, resolveWinnerImage]);
+
+  const fetchCocas = useCallback(() => {
+    // Só mostra o skeleton na primeira carga; nas atualizações a tabela segue visível.
+    if (!hasLoadedRef.current) setLoading(true);
     const p1 = fetch(`${API_BASE}/api/cocas`).then(res => res.json());
     const p2 = fetch(`${API_BASE}/api/cocas/paid`).then(res => res.json());
 
@@ -121,17 +128,18 @@ const MainApp = () => {
       .then(([pending, paid]) => {
         if (Array.isArray(pending)) setCocas(pending);
         if (Array.isArray(paid)) setPaidCocas(paid);
+        hasLoadedRef.current = true;
         setLoading(false);
       })
       .catch(err => {
         console.error("Erro no fetch:", err);
         setLoading(false);
       });
-  };
+  }, [API_BASE]);
 
   useEffect(() => {
     if (user) fetchCocas();
-  }, [user]);
+  }, [user, fetchCocas]);
 
   // Clear chart filters and search term on tab change
   useEffect(() => {
@@ -139,6 +147,65 @@ const MainApp = () => {
     setSelectedChartReason(null);
     setSearchTerm('');
   }, [activeTab]);
+
+  const isAdmin = user?.role === 'ADMIN';
+
+  const handlePay = useCallback((docId, name) => {
+    if (!isAdmin) {
+      alert("Apenas administradores podem baixar cocas.");
+      return;
+    }
+    setConfirmData({ docId, name });
+  }, [isAdmin]);
+
+  // ----- Derivados do dashboard (recalculados só quando seus dados mudam) -----
+  const filterMode = activeTab === 'dashboard' ? 'A' : 'B';
+  const activeData = filterMode === 'A' ? cocas : paidCocas;
+
+  const groupedList = useMemo(() => {
+    const groups = new Map();
+    for (const current of activeData) {
+      const reason = current.OBSERVACAO_03 || "Sem Motivo";
+      if (selectedChartUser && current.RAZAO_SOCIAL !== selectedChartUser) continue;
+      if (selectedChartReason && reason !== selectedChartReason) continue;
+
+      const name = current.RAZAO_SOCIAL || "Desconhecido";
+      const group = groups.get(name);
+      if (!group) {
+        groups.set(name, { main: current, mainId: getNumericId(current.DOCUMENTO_ID), others: [], count: 1 });
+      } else {
+        const currentId = getNumericId(current.DOCUMENTO_ID);
+        if (currentId > group.mainId) {
+          group.others.push(group.main);
+          group.main = current;
+          group.mainId = currentId;
+        } else {
+          group.others.push(current);
+        }
+        group.count += 1;
+      }
+    }
+    return Array.from(groups.values());
+  }, [activeData, selectedChartUser, selectedChartReason]);
+
+  const displayList = useMemo(() => {
+    const term = searchTerm.toLowerCase();
+    return groupedList
+      .filter(item => item.main.RAZAO_SOCIAL && item.main.RAZAO_SOCIAL.toLowerCase().includes(term))
+      .sort((a, b) => b.count - a.count);
+  }, [groupedList, searchTerm]);
+
+  const chartData = useMemo(() => topCounts(cocas, c => c.RAZAO_SOCIAL || "Desconhecido", 8, true), [cocas]);
+
+  const paidChartData = useMemo(() => topCounts(
+    paidCocas.filter(c => !selectedChartReason || (c.OBSERVACAO_03 || "Sem Motivo") === selectedChartReason),
+    c => c.RAZAO_SOCIAL || "Desconhecido", 8, true
+  ), [paidCocas, selectedChartReason]);
+
+  const reasonChartData = useMemo(() => topCounts(
+    paidCocas.filter(c => !selectedChartUser || c.RAZAO_SOCIAL === selectedChartUser),
+    c => c.OBSERVACAO_03 || "Sem Motivo", 5, false
+  ), [paidCocas, selectedChartUser]);
 
   if (!user) {
     return <LoginPage />;
@@ -182,14 +249,6 @@ const MainApp = () => {
     } catch (err) {
       alert("Erro de conexão ao cadastrar");
     }
-  };
-
-  const handlePay = async (docId, name) => {
-    if (user.role !== 'ADMIN') {
-      alert("Apenas administradores podem baixar cocas.");
-      return;
-    }
-    setConfirmData({ docId, name });
   };
 
   const executePay = async (paymentDate) => {
@@ -263,7 +322,7 @@ const MainApp = () => {
     const uniqueCollabs = [];
     const seen = new Set();
     
-    (Array.isArray(cocas) ? cocas : []).forEach(c => {
+    cocas.forEach(c => {
       if (c.CADASTRO_ID && c.RAZAO_SOCIAL && !seen.has(c.CADASTRO_ID)) {
         seen.add(c.CADASTRO_ID);
         uniqueCollabs.push({ id: c.CADASTRO_ID, name: c.RAZAO_SOCIAL });
@@ -279,117 +338,22 @@ const MainApp = () => {
     const winnerObj = uniqueCollabs[randomIndex];
     
     localStorage.setItem(todayKey, winnerObj.name);
+    winnerKeyRef.current = `${winnerObj.name}|${winnerObj.id}`;
     setTodayWinner(winnerObj.name);
 
-    let currentWinnerImage = null;
-    try {
-      const res = await fetch(`${API_BASE}/api/collaborator-photo/${winnerObj.id}`);
-      const data = await res.json();
-      if (data.found) {
-        currentWinnerImage = data.photo;
-        setWinnerImage(data.photo);
-      } else {
-        setWinnerImage(null);
-      }
-    } catch (err) {
-      setWinnerImage(null);
-    }
-
+    // A foto não trafega mais no corpo do POST: o servidor guarda só o id do ganhador.
     fetch(`${API_BASE}/api/daily-winner`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ 
         winnerName: winnerObj.name, 
-        winnerCadastroId: winnerObj.id, 
-        winnerImage: currentWinnerImage 
+        winnerCadastroId: winnerObj.id
       })
     }).catch(e => console.error("Erro ao salvar ganhador no servidor:", e));
 
+    await resolveWinnerImage(winnerObj.id);
     setWinner(winnerObj.name);
   };
-
-  // Computations for Dashboard
-  const filterMode = activeTab === 'dashboard' ? 'A' : 'B';
-  const activeData = filterMode === 'A' ? cocas : paidCocas;
-
-  const paidCocasFilteredByUser = (Array.isArray(paidCocas) ? paidCocas : []).filter(c => {
-    return !selectedChartUser || c.RAZAO_SOCIAL === selectedChartUser;
-  });
-
-  const paidCocasFilteredByReason = (Array.isArray(paidCocas) ? paidCocas : []).filter(c => {
-    const reason = c.OBSERVACAO_03 || "Sem Motivo";
-    return !selectedChartReason || reason === selectedChartReason;
-  });
-
-  const activeDataFiltered = (Array.isArray(activeData) ? activeData : []).filter(c => {
-    const matchesUser = !selectedChartUser || c.RAZAO_SOCIAL === selectedChartUser;
-    const reason = c.OBSERVACAO_03 || "Sem Motivo";
-    const matchesReason = !selectedChartReason || reason === selectedChartReason;
-    return matchesUser && matchesReason;
-  });
-
-  const groupedData = activeDataFiltered.reduce((acc, current) => {
-    const name = current.RAZAO_SOCIAL || "Desconhecido";
-    if (!acc[name]) {
-      acc[name] = { main: current, others: [], count: 1 };
-    } else {
-      const isNewer = getNumericId(current.DOCUMENTO_ID) > getNumericId(acc[name].main.DOCUMENTO_ID);
-      if (isNewer) {
-        acc[name].others.push(acc[name].main);
-        acc[name].main = current;
-      } else {
-        acc[name].others.push(current);
-      }
-      acc[name].count += 1;
-    }
-    return acc;
-  }, {});
-
-  const displayList = Object.values(groupedData).filter(item => {
-    const matchesSearch = item.main.RAZAO_SOCIAL && item.main.RAZAO_SOCIAL.toLowerCase().includes(searchTerm.toLowerCase());
-    return matchesSearch;
-  }).sort((a, b) => b.count - a.count);
-
-  const chartData = Object.entries(
-    (Array.isArray(cocas) ? cocas : []).reduce((acc, c) => {
-      const name = c.RAZAO_SOCIAL || "Desconhecido";
-      acc[name] = (acc[name] || 0) + 1;
-      return acc;
-    }, {})
-  ).map(([name, count]) => ({
-      name: name.split(' ')[0],
-      fullName: name,
-      count: count
-    }))
-    .sort((a, b) => b.count - a.count)
-    .slice(0, 8);
-
-  const paidChartData = Object.entries(
-    paidCocasFilteredByReason.reduce((acc, c) => {
-      const name = c.RAZAO_SOCIAL || "Desconhecido";
-      acc[name] = (acc[name] || 0) + 1;
-      return acc;
-    }, {})
-  ).map(([name, count]) => ({
-      name: name.split(' ')[0],
-      fullName: name,
-      count: count
-    }))
-    .sort((a, b) => b.count - a.count)
-    .slice(0, 8);
-
-  const reasonChartData = Object.entries(
-    paidCocasFilteredByUser.reduce((acc, c) => {
-      const reason = c.OBSERVACAO_03 || "Sem Motivo";
-      acc[reason] = (acc[reason] || 0) + 1;
-      return acc;
-    }, {})
-  ).map(([name, count]) => ({
-      name: name,
-      count: count
-    }))
-    .sort((a, b) => b.count - a.count)
-    .slice(0, 5);
 
   return (
     <MainLayout

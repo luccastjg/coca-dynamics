@@ -1,18 +1,23 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import { translations } from '../utils/translations';
+import { COCA_PRICE, formatBRL } from '../utils/constants';
 
 const AppContext = createContext();
 
+const API_BASE = `http://${window.location.hostname}:3001`;
+
 export const AppProvider = ({ children }) => {
   const [user, setUser] = useState(() => {
-    const savedUser = localStorage.getItem('coca_session');
-    return savedUser ? JSON.parse(savedUser) : null;
+    try {
+      const savedUser = localStorage.getItem('coca_session');
+      return savedUser ? JSON.parse(savedUser) : null;
+    } catch {
+      return null;
+    }
   });
 
   const [theme, setTheme] = useState(() => localStorage.getItem('coca_theme') || 'dark');
   const [language, setLanguage] = useState(() => localStorage.getItem('coca_language') || 'pt-BR');
-
-  const API_BASE = `http://${window.location.hostname}:3001`;
 
   useEffect(() => {
     localStorage.setItem('coca_theme', theme);
@@ -24,15 +29,18 @@ export const AppProvider = ({ children }) => {
     document.documentElement.setAttribute('lang', language);
   }, [language]);
 
-  const t = (key, variables = {}) => {
+  // `t` só muda quando o idioma muda, evitando re-render em cascata dos consumidores.
+  const t = useCallback((key, variables = {}) => {
     let text = translations[language]?.[key] || translations['pt-BR']?.[key] || key;
-    Object.keys(variables).forEach(vKey => {
-      text = text.replace(`{${vKey}}`, variables[vKey]);
-    });
+    // {price} está disponível em qualquer texto (valor atual da coca)
+    const vars = { price: formatBRL(COCA_PRICE, language), ...variables };
+    for (const vKey in vars) {
+      text = text.replace(`{${vKey}}`, vars[vKey]);
+    }
     return text;
-  };
+  }, [language]);
 
-  const handleLogin = (username, password) => {
+  const handleLogin = useCallback((username, password) => {
     let loggedUser = null;
     if (username.toUpperCase() === 'ADMIN' && password === 'Cais@123') {
       loggedUser = { username: 'Administrador', role: 'ADMIN' };
@@ -46,18 +54,19 @@ export const AppProvider = ({ children }) => {
       return true;
     }
     return false;
-  };
+  }, []);
 
-  const handleLogout = () => {
+  const handleLogout = useCallback(() => {
     setUser(null);
     localStorage.removeItem('coca_session');
-  };
+  }, []);
 
-  return (
-    <AppContext.Provider value={{ user, theme, setTheme, language, setLanguage, t, handleLogin, handleLogout, API_BASE }}>
-      {children}
-    </AppContext.Provider>
+  const value = useMemo(
+    () => ({ user, theme, setTheme, language, setLanguage, t, handleLogin, handleLogout, API_BASE }),
+    [user, theme, language, t, handleLogin, handleLogout]
   );
+
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 };
 
 export const useApp = () => useContext(AppContext);

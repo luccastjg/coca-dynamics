@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback, memo } from 'react';
 import { motion } from 'framer-motion';
 import { 
   ChevronsRight, 
@@ -15,41 +15,41 @@ import {
 } from 'lucide-react';
 import { useApp } from '../contexts/AppContext';
 import { NavItem } from '../components/ui/NavItem';
+import { photoUrl } from '../utils/helpers';
 import defaultLogo from '../assets/logo.png';
 
-const NotificationItem = ({ draw, API_BASE, t }) => {
-  const [photo, setPhoto] = useState(null);
+const formatDrawDate = (dateStr) => {
+  if (!dateStr) return '';
+  const parts = dateStr.split('-');
+  return parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : dateStr;
+};
 
-  useEffect(() => {
-    if (draw.winnerCadastroId) {
-      fetch(`${API_BASE}/api/collaborator-photo/${draw.winnerCadastroId}`)
-        .then(res => res.json())
-        .then(data => {
-          if (data.found && data.photo) {
-            setPhoto(data.photo);
-          }
-        })
-        .catch(() => {});
+const bellVariants = {
+  animate: {
+    rotate: [0, -10, 10, -10, 10, -5, 5, -2, 2, 0],
+    transition: {
+      duration: 0.8,
+      repeat: Infinity,
+      repeatDelay: 1.5,
     }
-  }, [draw.winnerCadastroId, API_BASE]);
+  },
+  idle: {
+    rotate: 0
+  }
+};
 
+// A foto vem direto da URL cacheada pelo navegador (sem fetch + base64 por item).
+const NotificationItem = memo(({ draw, API_BASE, t }) => {
+  const [failed, setFailed] = useState(false);
+  const src = photoUrl(API_BASE, draw.winnerCadastroId);
   const initials = draw.winnerName ? draw.winnerName.charAt(0).toUpperCase() : '?';
-
-  const formatDate = (dateStr) => {
-    if (!dateStr) return '';
-    const parts = dateStr.split('-');
-    if (parts.length === 3) {
-      return `${parts[2]}/${parts[1]}/${parts[0]}`;
-    }
-    return dateStr;
-  };
 
   return (
     <div className="notification-item">
       <div className="notification-avatar-container">
         <div className="notification-avatar">
-          {photo ? (
-            <img src={photo} alt={draw.winnerName} />
+          {src && !failed ? (
+            <img src={src} alt={draw.winnerName} loading="lazy" decoding="async" onError={() => setFailed(true)} />
           ) : (
             initials
           )}
@@ -58,12 +58,12 @@ const NotificationItem = ({ draw, API_BASE, t }) => {
       <div className="notification-details">
         <div className="notification-winner">{draw.winnerName}</div>
         <div className="notification-date">
-          {t('notification_draw_on')} {formatDate(draw.date)}
+          {t('notification_draw_on')} {formatDrawDate(draw.date)}
         </div>
       </div>
     </div>
   );
-};
+});
 
 export const MainLayout = ({ children, activeTab, setActiveTab, onOpenSettings, onOpenLogout, showSearch = true, searchTerm, setSearchTerm, onClearHistory }) => {
   const { user, API_BASE, t } = useApp();
@@ -75,33 +75,37 @@ export const MainLayout = ({ children, activeTab, setActiveTab, onOpenSettings, 
   const [hasUnread, setHasUnread] = useState(false);
   const dropdownRef = useRef(null);
 
-  const fetchDraws = () => {
+  const isOpenRef = useRef(false);
+  isOpenRef.current = isOpen;
+
+  const fetchDraws = useCallback(() => {
+    if (document.hidden) return;
     fetch(`${API_BASE}/api/draws-history`)
       .then(res => res.json())
       .then(data => {
-        if (Array.isArray(data)) {
-          setNotifications(data);
-          if (data.length > 0) {
-            const lastReadId = localStorage.getItem('coca_last_read_draw_id');
-            const isNewDraw = data[0].id !== lastReadId;
-            
-            if (isNewDraw) {
-              if (isOpen) {
-                localStorage.setItem('coca_last_read_draw_id', data[0].id);
-                setHasUnread(false);
-              } else {
-                setHasUnread(true);
-              }
-            } else {
+        if (!Array.isArray(data)) return;
+        // Só atualiza o estado se algo mudou (evita re-render a cada 5s)
+        setNotifications(prev =>
+          prev.length === data.length && prev[0]?.id === data[0]?.id ? prev : data
+        );
+        if (data.length > 0) {
+          const lastReadId = localStorage.getItem('coca_last_read_draw_id');
+          if (data[0].id !== lastReadId) {
+            if (isOpenRef.current) {
+              localStorage.setItem('coca_last_read_draw_id', data[0].id);
               setHasUnread(false);
+            } else {
+              setHasUnread(true);
             }
           } else {
             setHasUnread(false);
           }
+        } else {
+          setHasUnread(false);
         }
       })
       .catch(err => console.error("Error fetching draws history:", err));
-  };
+  }, [API_BASE]);
 
   const handleClearHistory = () => {
     fetch(`${API_BASE}/api/draws-history`, {
@@ -133,8 +137,12 @@ export const MainLayout = ({ children, activeTab, setActiveTab, onOpenSettings, 
   useEffect(() => {
     fetchDraws();
     const interval = setInterval(fetchDraws, 5000);
-    return () => clearInterval(interval);
-  }, [API_BASE, isOpen]);
+    document.addEventListener('visibilitychange', fetchDraws);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', fetchDraws);
+    };
+  }, [fetchDraws]);
 
   useEffect(() => {
     const handleClickOutside = (event) => {
@@ -156,21 +164,6 @@ export const MainLayout = ({ children, activeTab, setActiveTab, onOpenSettings, 
       return nextState;
     });
   };
-
-  const bellVariants = {
-    animate: {
-      rotate: [0, -10, 10, -10, 10, -5, 5, -2, 2, 0],
-      transition: {
-        duration: 0.8,
-        repeat: Infinity,
-        repeatDelay: 1.5,
-      }
-    },
-    idle: {
-      rotate: 0
-    }
-  };
-
 
   return (
     <div className="app-container">

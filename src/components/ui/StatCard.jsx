@@ -1,7 +1,13 @@
-import React from 'react';
+import React, { memo } from 'react';
 
-export const StatCard = ({ title, value, sub, icon, trend, onClick, isButton, winnerImage }) => (
-  <div className={`stat-card glass-card ${isButton ? 'clickable-stat' : ''}`} onClick={onClick} style={{ cursor: isButton ? 'pointer' : 'default' }}>
+export const StatCard = memo(({ title, value, sub, icon, trend, onClick, isButton, winnerImage, tone }) => (
+  <div
+    className={`stat-card glass-card ${tone ? `tone-${tone}` : ''} ${isButton ? 'clickable-stat' : ''}`}
+    onClick={onClick}
+    onKeyDown={isButton ? (e) => (e.key === 'Enter' || e.key === ' ') && onClick?.() : undefined}
+    role={isButton ? 'button' : undefined}
+    tabIndex={isButton ? 0 : undefined}
+  >
     <div className="stat-icon">{icon}</div>
     <div className="stat-main-content">
       <div className="stat-info">
@@ -11,10 +17,10 @@ export const StatCard = ({ title, value, sub, icon, trend, onClick, isButton, wi
       </div>
       {winnerImage && (
         <div className="stat-winner-img">
-          <img src={winnerImage} alt="Vencedor" />
+          <img src={winnerImage} alt="Vencedor" decoding="async" />
         </div>
       )}
     </div>
     {!winnerImage && <div className="stat-trend">{trend}</div>}
   </div>
-);
+));

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { memo, useMemo } from 'react';
 import { motion } from 'framer-motion';
 import { 
   Coins, 
@@ -6,6 +6,7 @@ import {
   Dices, 
   Plus, 
   CheckCircle2, 
+  Inbox,
   X 
 } from 'lucide-react';
 import { 
@@ -21,7 +22,86 @@ import {
 } from 'recharts';
 import { useApp } from '../contexts/AppContext';
 import { StatCard } from '../components/ui/StatCard';
-import { getNumericId } from '../utils/helpers';
+import { Avatar } from '../components/ui/Avatar';
+import { COCA_PRICE, formatBRL } from '../utils/constants';
+import { resolvePhoto } from '../utils/helpers';
+
+const TOOLTIP_STYLE = {
+  background: '#1a1a1a',
+  border: '1px solid var(--border)',
+  borderRadius: '10px',
+  fontSize: '11px',
+  color: '#fff',
+  boxShadow: '0 8px 24px rgba(0,0,0,0.5)'
+};
+const TOOLTIP_CURSOR = { fill: 'rgba(255,255,255,0.05)' };
+const TOOLTIP_ITEM = { color: '#fff' };
+const AXIS_TICK = { fontSize: 10, fill: '#888' };
+const PENDING_MARGIN = { left: 10, right: 30 };
+const BAR_RADIUS = [0, 6, 6, 0];
+const POINTER = { cursor: 'pointer' };
+
+const countUnique = (list) => {
+  const set = new Set();
+  for (const c of list) set.add(c.CADASTRO_ID || c.RAZAO_SOCIAL);
+  return set.size;
+};
+
+// Linha da tabela isolada e memoizada: só renderiza de novo se os dados dela mudarem.
+const QueueRow = memo(({ item, filterMode, isAdmin, apiBase, dateFmt, t, onSelect, onPay }) => {
+  const { main, count } = item;
+  return (
+    <tr>
+      <td>
+        <div 
+          className="user-cell clickable-name" 
+          onClick={() => onSelect(item)}
+          title={t('tooltip_full_history')}
+        >
+          <Avatar name={main.RAZAO_SOCIAL} src={resolvePhoto(apiBase, main.FOTO)} />
+          {main.RAZAO_SOCIAL}
+        </div>
+      </td>
+      <td className="reason-cell" title={main.OBSERVACAO_03 || undefined}>{main.OBSERVACAO_03 || 'N/A'}</td>
+      <td className="mono-cell">
+        {filterMode === 'A'
+          ? `#${main.DOCUMENTO_ID}`
+          : dateFmt.format(new Date(main.DT_RECEBIMENTO || Date.now()))}
+      </td>
+      {isAdmin && filterMode === 'A' && (
+        <td>
+          {count === 1 ? (
+            <button 
+              className="pay-badge-btn"
+              onClick={() => onPay(main.DOCUMENTO_ID, main.RAZAO_SOCIAL)}
+            >
+              {t('btn_pay_coca')}
+            </button>
+          ) : (
+            <span className="muted-dash">-</span>
+          )}
+        </td>
+      )}
+      <td className="actions-cell">
+        <div className="actions-wrapper">
+          {count > 1 ? (
+            <button 
+              className="plus-count-btn"
+              onClick={() => onSelect(item)}
+              title={t('tooltip_all_cocas')}
+            >
+              <span>+{count - 1}</span>
+            </button>
+          ) : filterMode === 'A' ? (
+            <div className="single-badge"><CheckCircle2 size={16} /></div>
+          ) : (
+            <div className="status-badge paid">{t('badge_paid')}</div>
+          )}
+        </div>
+      </td>
+    </tr>
+  );
+});
 
 export const Dashboard = ({ 
   activeTab, 
@@ -43,15 +123,23 @@ export const Dashboard = ({
   handlePay,
   setIsAddingCoca
 }) => {
-  const { user, t, language } = useApp();
+  const { user, t, language, API_BASE } = useApp();
   const filterMode = activeTab === 'dashboard' ? 'A' : 'B';
+  const isAdmin = user?.role === 'ADMIN';
+
+  const dateFmt = useMemo(() => new Intl.DateTimeFormat(language), [language]);
+  const uniquePending = useMemo(() => countUnique(cocas), [cocas]);
+  const uniquePaid = useMemo(() => countUnique(paidCocas), [paidCocas]);
+  const totalPending = formatBRL(cocas.length * COCA_PRICE, language);
+  const totalPaid = formatBRL(paidCocas.length * COCA_PRICE, language);
 
   return (
     <motion.div 
       key="dashboard"
-      initial={{ opacity: 0, y: 20 }}
+      initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -20 }}
+      exit={{ opacity: 0, y: -12 }}
+      transition={{ duration: 0.2 }}
       className="dashboard-view"
     >
       <section className="welcome-section">
@@ -64,6 +152,7 @@ export const Dashboard = ({
         {filterMode === 'A' ? (
           <>
             <StatCard 
+              tone="red"
               title={t('stat_total_pending')} 
               value={cocas.length} 
               sub={t('stat_cocas_in_queue')} 
@@ -71,33 +160,37 @@ export const Dashboard = ({
               trend={t('stat_oracle_base')}
             />
             <StatCard 
+              tone="blue"
               title={t('stat_unique_debtors')} 
-              value={new Set((Array.isArray(cocas) ? cocas : []).map(c => c.CADASTRO_ID || c.RAZAO_SOCIAL)).size} 
+              value={uniquePending} 
               sub={t('stat_collaborators')} 
               icon={<Users className="text-blue" />}
               trend={t('stat_grouped')}
             />
             <StatCard 
+              tone="red"
               title={t('stat_total_value_to_pay')} 
-              value={(cocas.length * 13).toLocaleString(language, { style: 'currency', currency: 'BRL' })} 
+              value={totalPending} 
               sub={t('stat_price_per_coca')} 
               icon={<Coins className="text-red" />}
               trend={t('stat_financial')}
             />
             <StatCard 
+              tone="green"
               title={t('stat_draw_of_the_day')} 
-              value={todayWinner ? todayWinner.split(' ')[0] : (user?.role === 'ADMIN' ? t('stat_draw_action') : t('stat_waiting'))} 
-              sub={todayWinner ? todayWinner : (user?.role === 'ADMIN' ? t('stat_click_to_draw') : t('stat_no_draw_today'))} 
+              value={todayWinner ? todayWinner.split(' ')[0] : (isAdmin ? t('stat_draw_action') : t('stat_waiting'))} 
+              sub={todayWinner ? todayWinner : (isAdmin ? t('stat_click_to_draw') : t('stat_no_draw_today'))} 
               icon={<Dices className="text-green" />}
-              trend={todayWinner ? new Date().toLocaleDateString(language) : t('stat_random')}
-              onClick={user?.role === 'ADMIN' ? handleDraw : undefined}
-              isButton={user?.role === 'ADMIN'}
+              trend={todayWinner ? dateFmt.format(new Date()) : t('stat_random')}
+              onClick={isAdmin ? handleDraw : undefined}
+              isButton={isAdmin}
               winnerImage={winnerImage}
             />
           </>
         ) : (
           <>
             <StatCard 
+              tone="red"
               title={t('stat_total_cocas_paid')} 
               value={paidCocas.length} 
               sub={t('stat_cocas_settled')} 
@@ -105,15 +198,17 @@ export const Dashboard = ({
               trend={t('stat_history')}
             />
             <StatCard 
+              tone="blue"
               title={t('stat_unique_payers')} 
-              value={new Set((Array.isArray(paidCocas) ? paidCocas : []).map(c => c.CADASTRO_ID || c.RAZAO_SOCIAL)).size} 
+              value={uniquePaid} 
               sub={t('stat_collaborators')} 
               icon={<Users className="text-blue" />}
               trend={t('stat_history')}
             />
             <StatCard 
+              tone="green"
               title={t('stat_total_value_paid')} 
-              value={(paidCocas.length * 13).toLocaleString(language, { style: 'currency', currency: 'BRL' })} 
+              value={totalPaid} 
               sub={t('stat_price_per_coca')} 
               icon={<Coins className="text-green" />}
               trend={t('stat_financial')}
@@ -125,9 +220,7 @@ export const Dashboard = ({
       {/* Chart Section */}
       <div className="charts-grid">
         {filterMode === 'A' ? (
-          <div 
-            className="chart-section glass-card clickable-chart active-chart"
-          >
+          <div className="chart-section glass-card clickable-chart active-chart">
             <div className="chart-header">
               <div className="title-with-badge">
                 <h3>{t('chart_pending_title')}</h3>
@@ -136,38 +229,32 @@ export const Dashboard = ({
             </div>
             <div className="chart-container">
               <ResponsiveContainer width="100%" height={260}>
-                <BarChart data={chartData} layout="vertical" margin={{ left: 10, right: 30 }}>
+                <BarChart data={chartData} layout="vertical" margin={PENDING_MARGIN}>
                   <XAxis type="number" hide />
                   <YAxis 
                     dataKey="name" 
                     type="category" 
                     width={80} 
-                    tick={{ fontSize: 10, fill: '#888' }}
+                    tick={AXIS_TICK}
                   />
                   <Tooltip 
-                    cursor={{ fill: 'rgba(255,255,255,0.05)' }}
-                    contentStyle={{ 
-                      background: '#1a1a1a', 
-                      border: '1px solid var(--border)',
-                      borderRadius: '8px',
-                      fontSize: '11px',
-                      color: '#fff'
-                    }}
-                    itemStyle={{ color: '#fff' }}
+                    cursor={TOOLTIP_CURSOR}
+                    contentStyle={TOOLTIP_STYLE}
+                    itemStyle={TOOLTIP_ITEM}
                     formatter={(value) => [value, t('chart_pending_tooltip')]}
                   />
                   <Bar 
                     dataKey="count" 
-                    radius={[0, 4, 4, 0]}
+                    radius={BAR_RADIUS}
                     onClick={(data) => {
                       const fullName = data.payload ? data.payload.fullName : data.fullName;
                       setSelectedChartUser(prev => prev === fullName ? null : fullName);
                     }}
-                    style={{ cursor: 'pointer' }}
+                    style={POINTER}
                   >
                     {chartData.map((entry, index) => (
                       <Cell 
-                        key={`cell-pending-${index}`} 
+                        key={entry.fullName}
                         fill={`hsl(${index * 45}, 70%, 50%)`}
                         opacity={selectedChartUser && selectedChartUser !== entry.fullName ? 0.35 : 1}
                       />
@@ -179,9 +266,7 @@ export const Dashboard = ({
           </div>
         ) : (
           <>
-            <div 
-              className="chart-section glass-card clickable-chart active-chart"
-            >
+            <div className="chart-section glass-card clickable-chart active-chart">
               <div className="chart-header">
                 <div className="title-with-badge">
                   <h3>{t('chart_paid_title')}</h3>
@@ -203,25 +288,17 @@ export const Dashboard = ({
                         e.stopPropagation();
                         setSelectedChartUser(prev => prev === data.fullName ? null : data.fullName);
                       }}
-                      style={{ cursor: 'pointer' }}
+                      style={POINTER}
                     >
                       {paidChartData.map((entry, index) => (
                         <Cell 
-                          key={`cell-paid-${index}`} 
+                          key={entry.fullName}
                           fill={`hsl(${index * 45 + 160}, 60%, 45%)`}
                           opacity={selectedChartUser && selectedChartUser !== entry.fullName ? 0.35 : 1}
                         />
                       ))}
                     </Pie>
-                    <Tooltip 
-                      contentStyle={{ 
-                        background: '#1a1a1a', 
-                        border: '1px solid var(--border)',
-                        borderRadius: '8px',
-                        fontSize: '11px',
-                        color: '#fff'
-                      }}
-                    />
+                    <Tooltip contentStyle={TOOLTIP_STYLE} />
                   </PieChart>
                 </ResponsiveContainer>
               </div>
@@ -242,32 +319,26 @@ export const Dashboard = ({
                       dataKey="name" 
                       type="category" 
                       width={100} 
-                      tick={{ fontSize: 10, fill: '#888' }}
+                      tick={AXIS_TICK}
                     />
                     <Tooltip 
-                      cursor={{ fill: 'rgba(255,255,255,0.05)' }}
-                      contentStyle={{ 
-                        background: '#1a1a1a', 
-                        border: '1px solid var(--border)',
-                        borderRadius: '8px',
-                        fontSize: '11px',
-                        color: '#fff'
-                      }}
-                      itemStyle={{ color: '#fff' }}
+                      cursor={TOOLTIP_CURSOR}
+                      contentStyle={TOOLTIP_STYLE}
+                      itemStyle={TOOLTIP_ITEM}
                       formatter={(value) => [value, t('chart_reasons_tooltip')]}
                     />
                     <Bar 
                       dataKey="count" 
-                      radius={[0, 4, 4, 0]}
+                      radius={BAR_RADIUS}
                       onClick={(data) => {
                         const reasonName = data.payload ? data.payload.name : data.name;
                         setSelectedChartReason(prev => prev === reasonName ? null : reasonName);
                       }}
-                      style={{ cursor: 'pointer' }}
+                      style={POINTER}
                     >
                       {reasonChartData.map((entry, index) => (
                         <Cell 
-                          key={`cell-reason-${index}`} 
+                          key={entry.name}
                           fill={`hsl(${index * 40 + 200}, 70%, 50%)`} 
                           opacity={selectedChartReason && selectedChartReason !== entry.name ? 0.35 : 1}
                         />
@@ -304,7 +375,7 @@ export const Dashboard = ({
               <Dices size={18} /> {t('btn_draw_name')}
             </button>
           )}
-          {user?.role === 'ADMIN' && filterMode === 'A' && (
+          {isAdmin && filterMode === 'A' && (
             <button className="primary-btn" onClick={() => setIsAddingCoca(true)}>
               <Plus size={18} /> {t('btn_new_record')}
             </button>
@@ -322,79 +393,36 @@ export const Dashboard = ({
             <div className="skeleton-row"></div>
             <div className="skeleton-row short"></div>
           </div>
+        ) : displayList.length === 0 ? (
+          <div className="empty-state">
+            <Inbox size={36} />
+            <span>{t('list_empty')}</span>
+          </div>
         ) : (
           <div className="table-wrapper">
             <table className="queue-table">
               <thead>
                 <tr>
-                  <th>{t('col_collaborator')}</th>
-                  <th>{filterMode === 'A' ? t('col_reason_pending') : t('col_reason_history')}</th>
-                  <th>{filterMode === 'A' ? t('col_doc_id') : t('col_payment_date')}</th>
-                  {user?.role === 'ADMIN' && filterMode === 'A' && <th>{t('col_action')}</th>}
-                  <th className="actions-header">{filterMode === 'A' ? t('col_history') : t('col_status')}</th>
+                  <th scope="col">{t('col_collaborator')}</th>
+                  <th scope="col">{filterMode === 'A' ? t('col_reason_pending') : t('col_reason_history')}</th>
+                  <th scope="col">{filterMode === 'A' ? t('col_doc_id') : t('col_payment_date')}</th>
+                  {isAdmin && filterMode === 'A' && <th scope="col">{t('col_action')}</th>}
+                  <th scope="col" className="actions-header">{filterMode === 'A' ? t('col_history') : t('col_status')}</th>
                 </tr>
               </thead>
               <tbody>
                 {displayList.map((item) => (
-                  <tr key={`${item.main.RAZAO_SOCIAL}-${item.main.DOCUMENTO_ID}-${Math.random()}`}>
-                    <td>
-                      <div 
-                        className="user-cell clickable-name" 
-                        onClick={() => setSelectedPerson(item)}
-                        title={t('tooltip_full_history')}
-                      >
-                        {item.main.FOTO ? (
-                          <img src={item.main.FOTO} alt={item.main.RAZAO_SOCIAL} className="mini-avatar-img" />
-                        ) : (
-                          <div className="mini-avatar">{item.main.RAZAO_SOCIAL.charAt(0)}</div>
-                        )}
-                        {item.main.RAZAO_SOCIAL}
-                      </div>
-                    </td>
-                    <td className="reason-cell">{item.main.OBSERVACAO_03 || 'N/A'}</td>
-                    <td>
-                      {filterMode === 'A' ? (
-                        `#${item.main.DOCUMENTO_ID}`
-                      ) : (
-                        new Date(item.main.DT_RECEBIMENTO || Date.now()).toLocaleDateString(language)
-                      )}
-                    </td>
-                    {user?.role === 'ADMIN' && filterMode === 'A' && (
-                      <td>
-                        {item.count === 1 ? (
-                          <button 
-                            className="pay-badge-btn"
-                            onClick={() => {
-                              handlePay(item.main.DOCUMENTO_ID, item.main.RAZAO_SOCIAL);
-                            }}
-                          >
-                            {t('btn_pay_coca')}
-                          </button>
-                        ) : (
-                          <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>-</span>
-                        )}
-                      </td>
-                    )}
-                    <td className="actions-cell">
-                      <div className="actions-wrapper">
-                        {item.count > 1 ? (
-                          <button 
-                            className="plus-count-btn"
-                            onClick={() => setSelectedPerson(item)}
-                            title={t('tooltip_all_cocas')}
-                          >
-                            <span>+{item.count - 1}</span>
-                          </button>
-                        ) : (
-                          filterMode === 'A' ? (
-                            <div className="single-badge"><CheckCircle2 size={16} /></div>
-                          ) : (
-                            <div className="status-badge paid">{t('badge_paid')}</div>
-                          )
-                        )}
-                      </div>
-                    </td>
-                  </tr>
+                  <QueueRow
+                    key={item.main.RAZAO_SOCIAL}
+                    item={item}
+                    filterMode={filterMode}
+                    isAdmin={isAdmin}
+                    apiBase={API_BASE}
+                    dateFmt={dateFmt}
+                    t={t}
+                    onSelect={setSelectedPerson}
+                    onPay={handlePay}
+                  />
                 ))}
               </tbody>
             </table>
